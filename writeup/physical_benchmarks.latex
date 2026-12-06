@@ -1,0 +1,845 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.82in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,amsfonts,booktabs,tabularx}
+\usepackage{pgfplots}
+\usepgfplotslibrary{fillbetween}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.18}
+\definecolor{scalarblue}{HTML}{236490}
+\definecolor{compositeorange}{HTML}{BA4A27}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\textfloatsep}{13pt plus 3pt minus 3pt}
+\raggedbottom
+\clubpenalty=10000
+\widowpenalty=10000
+\newcommand{\one}{\mathbf 1}
+\newcommand{\units}[1]{\,\mathrm{#1}}
+\newcommand{\papertitle}{Applications of Single-Objective Composite Bayesian
+Optimization to Manufacturing and Constraint Problems with Nonbijective
+and Nonaffine Mappings}
+\hypersetup{pdftitle={\papertitle}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries \papertitle\par}
+\end{center}
+
+\textbf{Abstract.}
+Industrial design experiments often record several process measurements
+and report one objective, such as saleable throughput or value after
+inspection. In a \emph{gated} objective, a passing design earns
+its performance score. A rejected design gets zero, regardless of
+which check fails or by how much.
+We construct ten benchmarks with physical units and compare two
+Gaussian process (GP) models over 45 evaluations per method. Composite GP
+models the process measurements and combines them using the known scoring
+rule. BlackBox-GP models the reported score directly. Composite had
+higher mean area under the best-so-far score curve on eight of nine
+default gated problems. A separate dryer experiment tests when these
+measurements change the predicted energy total under a shared model.
+
+\section{Introduction}
+
+Consider two molded parts that both fail inspection. One fails because
+the melt did not fully fill the cavity; the other fails because cavity
+pressure exceeded the clamp capacity. The accepted production rate is
+zero in both cases, yet the measured fill and pressure support different
+predictions for the next machine setting. A similar distinction arises
+when the reported performance is the hottest of several temperature
+readings. The scalar changes continuously, but it hides which sensor
+is limiting and how close the other sensors are to becoming limiting.
+
+Let \(x\) denote one design, the vector of controllable settings such as
+temperatures and times. One evaluation returns the intermediate response
+vector \(h(x)\), which contains measurements such as fill fraction or
+part distortion. The known scoring rule \(g\) combines them into
+\(f(x)=g(h(x))\). This is a \emph{single-objective} problem because
+the optimizer seeks to maximize that one scalar score. A constraint is
+a condition a design must satisfy. A design is \emph{feasible} when
+it satisfies all required conditions, including the permitted grade
+rules where those apply.
+
+A map is \emph{bijective on the possible responses} if each attainable
+score identifies exactly one response vector. In the nonbijective maps
+studied here, different measurement vectors can produce the same score.
+A map is \emph{affine} if it has the form \(g(z)=a^\top z+b\), a fixed
+weighted sum of the components of \(z\) plus a constant \(b\). A
+nonaffine map cannot be written in that form. A pass/fail rule that
+sets the score to zero on rejection is typically both nonbijective and
+nonaffine. The maximum of several sensor readings can have both
+properties even when every design receives a score.
+
+We ask whether intermediate measurements improve the best score found
+at a fixed number of evaluations. The simulators use engineering models
+of heat transfer, material and water balances, and queueing. These
+models produce different reasons for failure. Published data and
+engineering relationships inform the models, and the acceptance rules
+specify the test conditions for this study.
+
+The follow-up experiments vary the shampoo acceptance limits and
+whether any initial design passes. Electronics cooling has an
+\emph{ungated} version, meaning that it reports the negative of the
+hottest sensor temperature at every design. The dryer experiment
+changes how heater and blower energy vary across designs while
+keeping their total fixed.
+
+\section{Background}
+
+\paragraph{Bayesian and composite optimization.}
+Bayesian optimization uses a model trained on past evaluations to
+choose the next design. A Gaussian process gives a probability
+distribution over possible response functions. The \emph{prior} is that
+distribution before seeing data, and the \emph{posterior} is the
+updated distribution after seeing the observations \cite{rw}. An
+\emph{acquisition function} ranks candidate designs based on those
+predictions and their uncertainty. With \(b\) the best observed
+score so far, also called the incumbent, expected improvement (EI) is
+\[
+ \operatorname{EI}(x)=
+ \mathbb E\bigl[(\widetilde f(x)-b)_+\mid\text{data}\bigr],\qquad
+ (z)_+=\max(z,0).
+\]
+Here \(\widetilde f(x)\) is a draw from the predicted score distribution
+at candidate \(x\). EI averages the amount by which a draw exceeds the
+current best and assigns zero improvement to draws that fall below it.
+Composite Bayesian optimization draws a plausible response vector and
+applies \(g\) to get each score draw \cite{af}. For a positive value
+\(Q\) and set of acceptance checks \(\mathcal C\), a gate can be
+written \(g(h)=Q\one\{\mathcal C\}\), where the indicator \(\one\)
+equals one if the checks pass and zero otherwise. Every predicted
+failure contributes probability directly at zero. Passing draws can
+span many positive scores. Classical constrained Bayesian optimization
+can model the objective and each constraint when those observations
+are available \cite{gardner}. BlackBox-GP in this study receives the
+reported scalar score.
+
+\paragraph{Posterior equivalence.}
+Let \(H=(h(x_i))_{i=1}^n\) be the response vectors from \(n\) fixed
+designs and \(F=(g(h(x_i)))_{i=1}^n\) their scalar scores.
+\emph{BlackBox-Induced} is the theoretical comparator. It uses the
+same fixed GP prior on \(h\) as Composite, derives a prior for \(f\)
+by applying \(g\), and conditions only on \(F\). This holds the
+statistical assumptions fixed while changing which observations
+are available.
+
+With exact observations and fixed prior parameters, the two posterior
+distributions agree in two cases. First, if \(g\) is bijective on the
+possible responses, each score recovers its measurement vector. Second,
+if \(g(z)=a^\top z+b\) is affine and the covariance of \(h\) is separable,
+the score contains the response information needed to predict future
+scores. In a separable covariance \(K_h(x,x')=k(x,x')B\), the kernel
+\(k\) describes how responses are related across designs, and the fixed
+matrix \(B\) describes how the measurement channels covary. To see why
+separability matters, let \(q(x)=a^\top h(x)\) and \(v=a^\top Ba\).
+When \(v>0\), the part of \(h(x)\) left after subtracting
+\(Ba\,q(x)/v\) is uncorrelated with \(q(x')\) at every design \(x'\).
+Because the responses are jointly Gaussian, that remaining part is
+independent of the score process. If \(v=0\), the score has no prior
+uncertainty.
+
+For intuition, suppose two independent, zero-mean responses have
+variance one and correlations \(r_1,r_2\) between a sampled design and a
+prediction point. Observing both values \((y_1,y_2)\) gives the
+predicted sum a mean of \(r_1y_1+r_2y_2\). Observing only the sum gives
+mean \((r_1+r_2)(y_1+y_2)/2\). If the responses vary at different
+scales across designs, the correlations can differ and their separate
+values can affect predictions of the sum. This illustrates a
+nonseparable case. Whether extra measurements improve optimization
+outside the equivalence conditions is an empirical question.
+
+\section{Benchmark construction and evidence for physical fidelity}
+\label{sec:design}
+
+There are \(d\) decision variables and \(m\) modeled intermediate
+responses. The optimizer works in normalized coordinates \(x\in[-1,1]^d\).
+The simulator converts each coordinate to its physical range in
+Appendix~\ref{app:oracles} and generates the measurements at that
+setting. One function evaluation is one such simulator call. All \(m\)
+measurements are available even when the score is zero. Applying the
+known scoring rule takes no additional call. The model parameters,
+operating scenarios, and acceptance limits are fixed before
+optimization. The shampoo screens and wastewater limits are
+benchmark specifications.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Default benchmark inputs, measured responses, and score rules.
+Passing designs is the fraction satisfying the acceptance checks in a
+separate design-space sample (4,096 settings per benchmark, 512 for
+warehouse dispatch). The dash indicates an objective with no gate.}
+\label{tab:suite}
+\begin{tabularx}{\linewidth}{@{}lrrrX@{}}
+\toprule
+Benchmark & \(d\) & \(m\) & Passing designs & Score rule \\
+\midrule
+Shampoo & 6 & 4 & 20.5\% & Soil removal after release checks \\
+Injection molding & 6 & 5 & 38.6\% & Parts per hour after inspection \\
+Barrier coating & 5 & 4 & 35.0\% & Throughput times qualifying grade price \\
+Heat treatment & 5 & 4 & 34.8\% & Qualifying grade value minus energy cost \\
+Dryer energy & 4 & 2 & --- & Negative energy per kilogram of water removed \\
+Wastewater & 5 & 10 & 23.9\% & Throughput within treated-water quality limits \\
+Electronics cooling & 5 & 5 & 38.0\% & Compute throughput within temperature and power limits \\
+Warehouse dispatch & 5 & 21 & 70.3\% & Throughput subject to an upper-tail delay limit \\
+Microgrid dispatch & 5 & 4 & 7.5\% & Cost savings subject to outage requirements \\
+Lettuce irrigation & 5 & 6 & 69.7\% & Harvest subject to moisture and runoff limits \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Measured relationships and engineering scale.}
+The heat-treatment simulator directly interpolates five published
+42CrMo4 hardness and impact-energy pairs at a reference oil-quench
+condition \cite{calik}. The salt-viscosity shape and the central
+\(3\)--\(15\) Pa\,s shampoo specification are anchored to a published
+formulation study \cite{haroon}. The wash test and the ingredient
+response coefficients are illustrative. The injection cooling equation
+uses heat transfer through the thickness of the molded wall \cite{basf}.
+A polypropylene study supports the melt and mold temperature ranges
+\cite{pp}. The coating model uses a published estimate of the thinnest
+stable wet film, where liquid viscosity and surface tension govern
+the limit \cite{coating}. The dryer imposes a common moisture-removal
+target and accounts for energy to evaporate water, heat air, and
+drive the blower \cite{drying}.
+
+The water-treatment reactor uses a mixed-tank balance with temperature
+and oxygen dependence motivated by the EPA nutrient-removal manual
+\cite{epa}. Its nominal reaction, iron utilization, and polishing
+parameters describe one hypothetical plant. Electronics cooling
+computes junction temperatures from dissipated power, an air heat
+balance, and flow-dependent thermal resistance, with scales motivated
+by measured forced-air systems \cite{thermal,doefans}. The warehouse
+tracks order arrivals, dispatch, picking, and packing. A published
+study of customer waiting times motivates its event structure
+\cite{warehouse}. In the microgrid, kilowatt and kilowatt-hour limits
+constrain chronological dispatch and outage service \cite{reopt}.
+The lettuce simulator uses a layer water balance with wilting, field
+capacity, and drainage \cite{fao}. Field capacity is the amount of
+water the soil retains after free drainage. The sandy-loam range is
+informed by greenhouse measurements \cite{lettuce}.
+
+\textbf{Validation scope.}
+The 42CrMo4 interpolation reproduces the published pairs at the
+reference condition. Omitting each of the three interior temperatures
+in turn gives mean absolute errors of 3.11 HV and 1.24 J on those three
+points. This interpolation check does not validate the benchmark's
+quench correction or runout model. The engineering checks also confirm
+that each of the nine default gated problems has both passing and
+rejected designs, the response ranges have interpretations in
+physical units, and the two affine dryer variants give identical
+scores at the same design and seed. The benchmarks use simplified
+engineering models and the cited measurements at selected conditions.
+
+\section{Experimental protocol}
+
+\textbf{Models.} BlackBox-GP fits one GP to the reported score,
+including all zeros. Composite fits one independent GP to each of the
+\(m\) responses. A GP's kernel is a covariance function that controls
+how predictions at two designs are related. Both methods use the
+Mat\'ern-\(5/2\) kernel, with a separate length scale per input
+coordinate. Larger length scales mean slower changes along that
+coordinate. Responses are standardized by centering and scaling.
+Length scales start at \(0.65\) with bounds \([0.12,4]\). The signal
+variance, which controls the magnitude of variation, starts at \(1\)
+with bounds \([0.05,20]\). A \(10^{-6}\) diagonal term stabilizes
+the covariance calculations. Kernel settings are selected to maximize
+the probability density the model assigns to the observed data,
+initially and every five decisions. The bounded numerical search
+uses up to 30 L-BFGS-B iterations per update. The GP uses all
+observations available at each decision.
+
+\textbf{Paired optimization.} A trial is one complete optimization run.
+In each of 10 pairs, both methods start from the same five designs
+and then select 40 new designs per method. The random seed, which
+sets the sequence of random draws, is 2026. Designs for initialization
+and candidate pools come from scrambled Sobol sequences, which spread
+points evenly through the design box while randomizing their placement.
+The passing fractions in Table~\ref{tab:suite} use a separate Sobol
+sample with seed 321. At each decision the methods use the same 1,024
+candidates and estimate EI by averaging improvement over 128 simulated
+predictions, a Monte Carlo estimate.
+Each method evaluates only its chosen design. The default starts
+use the first five designs as sampled. In the two shampoo starting
+conditions, the five designs must include at least one pass or must
+all fail, respectively. Any extra calls used to find qualifying
+initial designs are recorded separately.
+
+\textbf{Outcomes.} At evaluation \(t\), the best-so-far score is
+\(b_t=\max_{i\le t} f(x_i)\). We report the final best score
+\(b_{45}\) and the area under the best-so-far curve (AUC), summed
+with one trapezoid between each pair of consecutive evaluations.
+\[
+ \operatorname{AUC}_{45}=\sum_{t=1}^{44}\frac{b_t+b_{t+1}}{2}.
+\]
+Earlier improvements contribute more area because the improved score
+persists over the remaining evaluations. The reported AUC difference
+is Composite minus BlackBox-GP within each pair. The standard error
+(SE) is the standard deviation of the ten paired differences divided
+by \(\sqrt{10}\). A win means a positive difference for that pair.
+Scores and AUC use each benchmark's own units. For a gated objective,
+the first feasible evaluation is the first design that passes and
+therefore receives a positive score.
+
+\section{Results}\label{sec:results}
+
+Table~\ref{tab:main-results} reports all ten default comparisons. Mean paired AUC was higher for Composite on eight of the nine gated problems. The larger gains include coating, molding, cooling, and wastewater treatment. Mean AUC differences were small relative to the score scales for warehouse dispatch and irrigation. Both methods reached the simulator ceiling of 4.2 kg/m$^2$ in every irrigation trial. Heat treatment had a mean AUC difference of $-0.185$ even though Composite won nine pairs. One loss of about 2.22 AUC units exceeded the small gains in the other pairs. These cases illustrate why both paired AUC magnitudes and win counts matter.
+
+\begin{table}[!ht]
+\centering\small
+\caption{All default comparisons. Entries in the AUC column are mean
+paired differences and their paired standard errors. Wins count
+strictly positive differences out of ten.}
+\label{tab:main-results}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Mean final best score} & & \\
+\cmidrule(lr){2-3}
+Benchmark & BlackBox-GP & Composite GP & \(\Delta\)AUC \(\pm\) SE & Wins \\
+\midrule
+Shampoo & 85.870 & 88.709 & \(+132.503\pm52.021\) & 9/10 \\
+Injection molding & 244.334 & 285.766 & \(+1726.669\pm340.730\) & 9/10 \\
+Barrier coating & 192.513 & 229.997 & \(+1845.196\pm380.028\) & 10/10 \\
+Heat treatment & 1.604 & 1.605 & \(-0.185\pm0.226\) & 9/10 \\
+Dryer energy & -0.834 & -0.833 & \(+0.093\pm0.053\) & 6/10 \\
+Wastewater & 6187.173 & 7174.025 & \(+51134.091\pm5948.485\) & 10/10 \\
+Electronics cooling & 313.098 & 405.866 & \(+3793.132\pm545.405\) & 10/10 \\
+Warehouse dispatch & 77.972 & 77.957 & \(+7.088\pm6.233\) & 5/10 \\
+Microgrid dispatch & 144.450 & 154.716 & \(+655.357\pm141.559\) & 9/10 \\
+Lettuce irrigation & 4.200 & 4.200 & \(+0.001\pm0.001\) & 1/10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+ \pgfplotsset{every axis/.append style={
+  width=0.96\linewidth,height=5.1cm, xlabel={Function evaluations}, xmin=1,xmax=45,
+  xtick={5,15,25,35,45}, grid=major, grid style={gray!16},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize},
+  title style={font=\footnotesize\bfseries},
+  legend style={font=\scriptsize,draw=none,fill=none}}}
+\begin{minipage}[t]{0.48\linewidth}
+\centering\begin{tikzpicture}
+\begin{axis}[title={A. Shampoo, tight release gate}, ylabel={Best released soil removal (\%)}, legend pos=south east]
+\addplot[name path=upper0, draw=none, forget plot] coordinates {(1,0.00000) (2,16.21788) (3,25.52430) (4,25.52430) (5,33.88459) (6,34.48425) (7,42.04556) (8,42.37258) (9,42.66675)
+(10,43.22403) (11,43.22403) (12,43.22403) (13,51.45753) (14,51.45753) (15,51.78002) (16,51.93177) (17,52.14168) (18,52.14168)
+(19,52.20756) (20,59.07758) (21,59.07758) (22,59.07758) (23,66.36177) (24,66.36177) (25,66.55017) (26,66.55408) (27,66.55408)
+(28,66.55408) (29,72.48085) (30,72.58906) (31,73.29548) (32,77.88755) (33,77.88755) (34,78.35732) (35,78.46309) (36,78.55434)
+(37,78.59588) (38,80.59589) (39,80.76568) (40,80.87209) (41,80.87209) (42,80.87267) (43,80.87267) (44,80.90050) (45,80.90050)};
+\addplot[name path=lower0, draw=none, forget plot] coordinates {(1,0.00000) (2,0.00000) (3,5.07741) (4,5.07741) (5,10.98160) (6,11.18502) (7,17.61853) (8,17.76767) (9,17.89998)
+(10,18.13891) (11,18.13891) (12,18.13891) (13,25.63381) (14,25.63381) (15,25.82019) (16,25.90541) (17,26.02077) (18,26.02077)
+(19,26.05184) (20,33.72577) (21,33.72577) (22,33.72577) (23,42.50064) (24,42.50064) (25,42.63216) (26,42.63467) (27,42.63467)
+(28,42.63467) (29,51.67270) (30,51.75581) (31,52.26311) (32,62.03992) (33,62.03992) (34,62.42834) (35,62.53137) (36,62.61812)
+(37,62.65526) (38,77.89501) (39,78.19929) (40,78.25223) (41,78.25223) (42,78.25308) (43,78.25308) (44,78.26503) (45,78.26503)};
+\addplot[fill=scalarblue, fill opacity=0.14, draw=none, forget plot] fill between[of=upper0 and lower0];
+\addplot[name path=upper1, draw=none, forget plot] coordinates {(1,0.00000) (2,16.21788) (3,25.52430) (4,25.52430) (5,33.88459) (6,42.09206) (7,43.17693) (8,43.53956) (9,54.79362)
+(10,68.84357) (11,78.84500) (12,84.13076) (13,85.13114) (14,85.13158) (15,85.84669) (16,86.21976) (17,86.39046) (18,86.78334)
+(19,86.81924) (20,86.96146) (21,87.08562) (22,87.08562) (23,87.10210) (24,87.12801) (25,87.13968) (26,87.15342) (27,87.21998)
+(28,87.23905) (29,87.23905) (30,87.27710) (31,87.27710) (32,87.27710) (33,87.30442) (34,87.36381) (35,87.39792) (36,87.39792)
+(37,87.42037) (38,87.42037) (39,87.42037) (40,87.42037) (41,87.42037) (42,87.42540) (43,87.42540) (44,87.47476) (45,87.47476)};
+\addplot[name path=lower1, draw=none, forget plot] coordinates {(1,0.00000) (2,0.00000) (3,5.07741) (4,5.07741) (5,10.98160) (6,17.64843) (7,18.08100) (8,18.21434) (9,27.30708)
+(10,43.98507) (11,56.27899) (12,67.14752) (13,82.54544) (14,82.54570) (15,83.34015) (16,85.07105) (17,85.59581) (18,86.24215)
+(19,86.26451) (20,86.59400) (21,86.82110) (22,86.82110) (23,86.85330) (24,86.90025) (25,86.91066) (26,86.96080) (27,87.07232)
+(28,87.12177) (29,87.12177) (30,87.15663) (31,87.15663) (32,87.15663) (33,87.19691) (34,87.27443) (35,87.31645) (36,87.31645)
+(37,87.33352) (38,87.33352) (39,87.33352) (40,87.33352) (41,87.33352) (42,87.33645) (43,87.33645) (44,87.36456) (45,87.36456)};
+\addplot[fill=compositeorange, fill opacity=0.14, draw=none, forget plot] fill between[of=upper1 and lower1];
+\addplot[scalarblue, thick] coordinates {(1,0.00000) (2,8.10894) (3,15.30086) (4,15.30086) (5,22.43310) (6,22.83463) (7,29.83205) (8,30.07013) (9,30.28337)
+(10,30.68147) (11,30.68147) (12,30.68147) (13,38.54567) (14,38.54567) (15,38.80010) (16,38.91859) (17,39.08123) (18,39.08123)
+(19,39.12970) (20,46.40167) (21,46.40167) (22,46.40167) (23,54.43121) (24,54.43121) (25,54.59117) (26,54.59437) (27,54.59437)
+(28,54.59437) (29,62.07677) (30,62.17244) (31,62.77930) (32,69.96373) (33,69.96373) (34,70.39283) (35,70.49723) (36,70.58623)
+(37,70.62557) (38,79.24545) (39,79.48248) (40,79.56216) (41,79.56216) (42,79.56288) (43,79.56288) (44,79.58277) (45,79.58277)};
+\addlegendentry{BlackBox-GP}
+\addplot[compositeorange, thick] coordinates {(1,0.00000) (2,8.10894) (3,15.30086) (4,15.30086) (5,22.43310) (6,29.87025) (7,30.62896) (8,30.87695) (9,41.05035)
+(10,56.41432) (11,67.56199) (12,75.63914) (13,83.83829) (14,83.83864) (15,84.59342) (16,85.64541) (17,85.99314) (18,86.51275)
+(19,86.54187) (20,86.77773) (21,86.95336) (22,86.95336) (23,86.97770) (24,87.01413) (25,87.02517) (26,87.05711) (27,87.14615)
+(28,87.18041) (29,87.18041) (30,87.21687) (31,87.21687) (32,87.21687) (33,87.25066) (34,87.31912) (35,87.35718) (36,87.35718)
+(37,87.37695) (38,87.37695) (39,87.37695) (40,87.37695) (41,87.37695) (42,87.38092) (43,87.38092) (44,87.41966) (45,87.41966)};
+\addlegendentry{Composite GP}
+\end{axis}
+\end{tikzpicture}\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}
+\centering\begin{tikzpicture}
+\begin{axis}[title={B. Cooling, fixed load and fan}, ylabel={Best negative peak temperature}, legend pos=south east]
+\addplot[name path=upper0, draw=none, forget plot] coordinates {(1,-81.73307) (2,-78.30653) (3,-77.28711) (4,-75.79941) (5,-75.31403) (6,-74.27131) (7,-73.00487) (8,-72.04339) (9,-71.26173)
+(10,-70.83444) (11,-70.62858) (12,-70.44900) (13,-70.24889) (14,-70.22897) (15,-70.22897) (16,-70.20099) (17,-70.18919) (18,-70.18919)
+(19,-70.18919) (20,-70.12119) (21,-70.12119) (22,-70.11497) (23,-70.08260) (24,-70.05362) (25,-70.04275) (26,-70.04275) (27,-70.04275)
+(28,-70.02686) (29,-70.02686) (30,-70.02686) (31,-70.01562) (32,-70.01562) (33,-70.01562) (34,-70.00308) (35,-69.99671) (36,-69.99671)
+(37,-69.99671) (38,-69.99565) (39,-69.99496) (40,-69.99496) (41,-69.99496) (42,-69.99496) (43,-69.99496) (44,-69.99496) (45,-69.98794)};
+\addplot[name path=lower0, draw=none, forget plot] coordinates {(1,-85.55961) (2,-81.70989) (3,-80.55414) (4,-77.58389) (5,-76.98017) (6,-75.89460) (7,-73.88490) (8,-72.88673) (9,-71.69498)
+(10,-71.36187) (11,-70.93056) (12,-70.71094) (13,-70.35520) (14,-70.32437) (15,-70.32437) (16,-70.30853) (17,-70.28501) (18,-70.28501)
+(19,-70.28501) (20,-70.21998) (21,-70.21998) (22,-70.20995) (23,-70.18241) (24,-70.12074) (25,-70.11353) (26,-70.11353) (27,-70.11353)
+(28,-70.08728) (29,-70.08728) (30,-70.08728) (31,-70.08042) (32,-70.08042) (33,-70.08042) (34,-70.06184) (35,-70.04985) (36,-70.04985)
+(37,-70.04985) (38,-70.03961) (39,-70.03859) (40,-70.03859) (41,-70.03859) (42,-70.03859) (43,-70.03859) (44,-70.03859) (45,-70.03145)};
+\addplot[fill=scalarblue, fill opacity=0.14, draw=none, forget plot] fill between[of=upper0 and lower0];
+\addplot[name path=upper1, draw=none, forget plot] coordinates {(1,-81.73307) (2,-78.30653) (3,-77.28711) (4,-75.79941) (5,-75.31403) (6,-73.17098) (7,-71.58450) (8,-70.73330) (9,-70.57549)
+(10,-70.44432) (11,-70.27408) (12,-70.21570) (13,-70.14998) (14,-70.14637) (15,-70.14560) (16,-70.11742) (17,-70.11273) (18,-70.11273)
+(19,-70.09905) (20,-70.07287) (21,-70.07287) (22,-70.07287) (23,-70.04576) (24,-70.02628) (25,-70.01619) (26,-70.01619) (27,-70.01619)
+(28,-70.00887) (29,-70.00887) (30,-70.00887) (31,-69.99818) (32,-69.99818) (33,-69.99818) (34,-69.99626) (35,-69.99015) (36,-69.99015)
+(37,-69.99015) (38,-69.98935) (39,-69.98867) (40,-69.98867) (41,-69.98867) (42,-69.98867) (43,-69.98867) (44,-69.98867) (45,-69.98180)};
+\addplot[name path=lower1, draw=none, forget plot] coordinates {(1,-85.55961) (2,-81.70989) (3,-80.55414) (4,-77.58389) (5,-76.98017) (6,-74.15095) (7,-72.50140) (8,-71.14348) (9,-70.98158)
+(10,-70.79177) (11,-70.46569) (12,-70.34044) (13,-70.24391) (14,-70.23836) (15,-70.23709) (16,-70.20253) (17,-70.17835) (18,-70.17835)
+(19,-70.15181) (20,-70.13345) (21,-70.13345) (22,-70.13345) (23,-70.10107) (24,-70.08271) (25,-70.07472) (26,-70.07472) (27,-70.07472)
+(28,-70.06849) (29,-70.06849) (30,-70.06849) (31,-70.06108) (32,-70.06108) (33,-70.06108) (34,-70.05494) (35,-70.04268) (36,-70.04268)
+(37,-70.04268) (38,-70.03651) (39,-70.03549) (40,-70.03549) (41,-70.03549) (42,-70.03549) (43,-70.03549) (44,-70.03549) (45,-70.02819)};
+\addplot[fill=compositeorange, fill opacity=0.14, draw=none, forget plot] fill between[of=upper1 and lower1];
+\addplot[scalarblue, thick] coordinates {(1,-83.64634) (2,-80.00821) (3,-78.92063) (4,-76.69165) (5,-76.14710) (6,-75.08295) (7,-73.44488) (8,-72.46506) (9,-71.47836)
+(10,-71.09815) (11,-70.77957) (12,-70.57997) (13,-70.30205) (14,-70.27667) (15,-70.27667) (16,-70.25476) (17,-70.23710) (18,-70.23710)
+(19,-70.23710) (20,-70.17059) (21,-70.17059) (22,-70.16246) (23,-70.13251) (24,-70.08718) (25,-70.07814) (26,-70.07814) (27,-70.07814)
+(28,-70.05707) (29,-70.05707) (30,-70.05707) (31,-70.04802) (32,-70.04802) (33,-70.04802) (34,-70.03246) (35,-70.02328) (36,-70.02328)
+(37,-70.02328) (38,-70.01763) (39,-70.01678) (40,-70.01678) (41,-70.01678) (42,-70.01678) (43,-70.01678) (44,-70.01678) (45,-70.00969)};
+\addlegendentry{BlackBox-GP}
+\addplot[compositeorange, thick] coordinates {(1,-83.64634) (2,-80.00821) (3,-78.92063) (4,-76.69165) (5,-76.14710) (6,-73.66097) (7,-72.04295) (8,-70.93839) (9,-70.77854)
+(10,-70.61804) (11,-70.36989) (12,-70.27807) (13,-70.19694) (14,-70.19237) (15,-70.19135) (16,-70.15997) (17,-70.14554) (18,-70.14554)
+(19,-70.12543) (20,-70.10316) (21,-70.10316) (22,-70.10316) (23,-70.07342) (24,-70.05450) (25,-70.04546) (26,-70.04546) (27,-70.04546)
+(28,-70.03868) (29,-70.03868) (30,-70.03868) (31,-70.02963) (32,-70.02963) (33,-70.02963) (34,-70.02560) (35,-70.01642) (36,-70.01642)
+(37,-70.01642) (38,-70.01293) (39,-70.01208) (40,-70.01208) (41,-70.01208) (42,-70.01208) (43,-70.01208) (44,-70.01208) (45,-70.00499)};
+\addlegendentry{Composite GP}
+\end{axis}
+\end{tikzpicture}\end{minipage}
+\caption{Mean best-so-far scores across ten paired trials. Shading is one standard error. The first five designs are shared within each pair.}
+\label{fig:curves}
+\end{figure}
+
+\subsection{Follow-up experiments}\label{sec:followups}
+
+\textbf{Shampoo.} The loose, medium, and tight gates set progressively
+stricter limits for the same three release checks. They admit
+38.2\%, 20.5\%, and 8.5\% of the designs in the shared scan.
+The corresponding mean paired AUC gains were 145.296, 132.503, and
+1003.963. Both methods found a passing design in every trial under
+the tight gate. The median first pass was at evaluation 16.5 for
+BlackBox-GP and 9.5 for Composite. Under the medium gate with five
+rejected initial batches, these medians were 8 and 7. The mean final
+best scores were 84.561 and 88.706 percent soil removal in that
+configuration. Composite also reached a higher mean final best score
+when at least one initial batch passed.
+
+\textbf{Ungated cooling.} The score is the negative peak temperature.
+Mean AUC improved by \(7.463\pm1.926\) in degrees Celsius times
+evaluations, with eight Composite wins. The mean peak temperatures at
+the best final designs were \(70.010\,{}^\circ\mathrm{C}\) for
+BlackBox-GP and \(70.005\,{}^\circ\mathrm{C}\) for Composite. The
+first or second sensor recorded the highest temperature depending on
+the setting. The third was cooler than the maximum across the scan.
+Figure~\ref{fig:curves} shows how the best scores changed with budget.
+
+\textbf{Dryer prediction check.}
+The two affine variants report the negative of the same heater-plus-blower
+energy total at every design and trial seed. They divide variation
+between the heater and blower differently. Write \(k_s\) and \(k_\ell\)
+for covariance functions with short and long length scales \(0.25\)
+and \(0.80\), and standard deviations \(0.003\) and \(0.045\) kWh per
+kilogram of water removed. The implemented covariance functions
+approximate Mat\'ern-\(5/2\) using fixed sine and cosine features.
+In the separable case both channels use the
+same mixture \(k_s+k_\ell\), scaled by \(p=0.995\) for the heater and
+by \(1-p\) for the blower. In the nonseparable case the heater uses
+\(k_\ell\) and the blower uses \(k_s\).
+
+We condition on the common five initial observations and compare the
+predicted mean and variance of total energy at 256 designs outside
+that initial set. Variance measures uncertainty in the predicted
+energy. The maximum mean difference was \(4.44\times10^{-16}\) kWh/kg,
+within numerical precision, in the separable case and \(0.00433\)
+kWh/kg in the nonseparable case. In the latter case, observing the
+components reduced mean predictive variance by \(2.04\times10^{-6}\)
+(kWh/kg)\(^2\). The fitted optimization comparisons showed mean AUC
+differences of \(0.093\pm0.053\) and \(0.115\pm0.064\), respectively.
+The exponential variant provides another equivalence check. It maps
+many pairs of energies to the same score, but the logarithm of that
+score recovers the negative total.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Additional optimization settings. Every row is a separate
+paired run. AUC differences are in within-row score units.}
+\label{tab:variant-results}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Setting & BlackBox-GP & Composite GP & \(\Delta\)AUC \(\pm\) SE & Wins \\
+\midrule
+Shampoo, loose & 86.087 & 89.416 & \(+145.296\pm39.483\) & 10/10 \\
+Shampoo, tight & 79.583 & 87.420 & \(+1003.963\pm282.677\) & 9/10 \\
+Shampoo, feasible start & 85.809 & 88.709 & \(+147.268\pm37.226\) & 10/10 \\
+Shampoo, all-rejected start & 84.561 & 88.706 & \(+337.046\pm126.621\) & 8/10 \\
+Cooling, ungated & -70.010 & -70.005 & \(+7.463\pm1.926\) & 8/10 \\
+Dryer, nonseparable & -0.834 & -0.832 & \(+0.115\pm0.064\) & 6/10 \\
+Dryer, separable exponential & 0.435 & 0.435 & \(+0.057\pm0.047\) & 5/10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Cost and interpretation}
+
+BlackBox-GP fits one GP and Composite fits \(m\). Each fit requires
+solving a covariance matrix with one row and column per observation.
+At \(n\) observed designs, the corresponding dense matrix work grows
+as \(O(mn^3)\) each time the fit evaluates its kernel settings.
+Scoring candidates also takes more work as the number of candidates,
+predictive draws, or response channels grows. Here each GP uses at
+most 44 observations to propose a design. The models reuse their
+kernel settings between the scheduled updates.
+
+Over 40 adaptive evaluations, mean times for BlackBox-GP and
+Composite were 0.502 and 1.647 seconds for shampoo, 0.523 and 4.634
+seconds for wastewater, and 1.569 and 12.675 seconds for warehouse
+dispatch. These times cover model fitting, selection, and the actual
+simulator calls. The full batch of 17 configurations took about 173
+seconds including initialization, startup, and data export. Up to
+four configurations ran in parallel with one linear algebra thread
+per process.
+
+The fitted models change two things together. Composite uses more
+measurements and gives the score a different predictive distribution.
+A scalar model that separately predicts the probability of passing
+and the value of passing designs would test how much of the gain comes
+from this distribution. A constrained optimizer could also use the
+distance each measurement lies above or below its limit. The dryer
+prediction check isolates the value of observing the components at
+fixed designs. In practice, the gain can depend on availability, noise,
+and cost of measurements and on how the GP models relationships
+between them.
+
+\clearpage
+\appendix
+\section{Benchmark formulations}\label{app:oracles}
+
+Each problem has \(d\) decision variables, returns \(m\) intermediate
+responses, and has one scalar objective to maximize. The input ranges below
+are in physical units. The optimizer sees the corresponding normalized
+design. Every evaluation yields all \(m\) responses, including rejected
+runs. Composite GP observes the vector \(h\) and uses the known mapping
+\(g(h)\). BlackBox-GP observes only \(g(h)\). All release bounds include
+equality. The sections specify the simulator interface and scoring
+rules. The ten benchmark scripts contain the process model implementations.
+
+\subsection{Shampoo batch release \texorpdfstring{\((d,m)=(6,4)\)}{(6 inputs, 4 responses)}}
+
+\textbf{Decision variables.}
+Total active surfactant (8--15 wt\%), betaine share within the surfactant
+blend (0.15--0.40), added sodium chloride (0.45--2.40 wt\%), fragrance
+(0.10--0.65 wt\%), solubilizer (0.10--1.20 wt\%), and pH (4.9--6.3).
+
+\textbf{Intermediate responses.}
+\(Q\) is the percentage of soil removed in a modeled washing assay.
+\(I\) is a diluted anionic-load proxy in wt\%-equivalent units. It
+represents a formulation screen, with no clinical interpretation.
+\(L\) is the fragrance that remains unincorporated in the solution
+(wt\%). \(\eta\) is the apparent viscosity, which measures the
+formulation's resistance to flow under the modeled test (Pa\,s).
+
+\textbf{Reported objective.}
+The score is \(Q\) when \(I\) and \(L\) are below their limits and
+\(\eta\) lies inside the viscosity band. All rejected batches score zero.
+The two medium-gate initialization variants change the starting
+observations and use the same response vector and gate.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Gate & Maximum \(I\) & Maximum \(L\) & Viscosity band (Pa\,s) \\
+\midrule
+Loose & 0.83 & 0.130 & \([2.5,18]\) \\
+Medium (default) & 0.68 & 0.075 & \([3,15]\) \\
+Tight & 0.58 & 0.035 & \([4,12]\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Polypropylene injection molding \texorpdfstring{\((d,m)=(6,5)\)}{(6 inputs, 5 responses)}}
+
+\textbf{Decision variables.}
+Melt temperature (190--240 \({}^\circ\mathrm C\)), mold-wall temperature
+(25--60 \({}^\circ\mathrm C\)), packing pressure (25--80 MPa), hold time
+(2--9 s), cooling time (4--17 s), and fill flow (10--35 \(\mathrm{cm^3/s}\)).
+
+\textbf{Intermediate responses.}
+\(Q\) is the production rate before inspection (parts/h).
+\(T_e\) is the centerline temperature at ejection (\({}^\circ\mathrm C\)).
+\(C_f\) is the filled share of the cavity volume (fraction).
+\(F_o\) is the peak opening force on the mold (kN), used to screen
+for flash, the excess plastic that escapes at the mold seam.
+\(D\) is the predicted out-of-flatness or bow of the part (mm).
+
+\textbf{Reported objective.}
+The accepted production rate is \(Q\) when \(T_e\le95\), \(C_f\ge0.99\),
+\(F_o\le440\), and \(D\le0.55\). Otherwise the score is zero.
+Shorter cycles can raise the rate while making ejection or dimensional
+checks harder to meet.
+
+\subsection{Slot-die barrier coating \texorpdfstring{\((d,m)=(5,4)\)}{(5 inputs, 4 responses)}}
+
+\textbf{Decision variables.}
+Web speed (3--16 m/min), solution flow (50--240 mL/min), die gap
+(90--230 \(\mu\mathrm m\)), dryer temperature (55--100 \({}^\circ\mathrm C\)),
+and solids volume fraction (0.24--0.42).
+
+\textbf{Intermediate responses.}
+\(Q\) is the coated area per hour (\(\mathrm{m^2/h}\)).
+\(D\) is the dry film thickness (\(\mu\mathrm m\)).
+\(L\) is the ratio of wet film thickness to the minimum wet thickness
+for stable coating. \(R\) is residual water per kilogram of dry solids
+(kg/kg dry solids).
+
+\textbf{Reported objective.}
+Score \(0.72Q\) for premium, \(0.55Q\) for standard when premium
+fails, and zero when both fail. Prices are USD per square meter, so
+the score is USD/h. Passing standard can hide how close the product is
+to a premium upgrade or to rejection.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Grade & Dry thickness (\(\mu\mathrm m\)) & Minimum \(L\) & Maximum \(R\) \\
+\midrule
+Standard & \([12,30]\) & 1.08 & 0.12 \\
+Premium & \([18,22]\) & 1.25 & 0.045 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Two-grade 42CrMo4 heat treatment \texorpdfstring{\((d,m)=(5,4)\)}{(5 inputs, 4 responses)}}
+
+\textbf{Decision variables.}
+Tempering temperature (490--558 \({}^\circ\mathrm C\)), tempering dwell
+(1.25--3.00 h), relative quench severity (0.82--1.18, with 1 denoting
+the reference condition), section diameter (30--46 mm), and batch mass
+(120--360 kg).
+
+\textbf{Intermediate responses.}
+\(H\) is Vickers hardness (HV). \(K\) is energy absorbed in impact
+testing (J). \(D\) is runout, a dimensional distortion measurement
+(mm). \(E\) is the energy used per kilogram treated (kWh/kg).
+
+\textbf{Reported objective.}
+Return \(1.35-0.13E\) USD/kg for Grade A or \(1.65-0.13E\)
+USD/kg for Grade B. The coefficient \(0.13\) is the assumed
+electricity price in USD/kWh. Parts outside both grade windows score
+zero. The disjoint hardness intervals create two distinct acceptance
+regions.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Grade & Hardness band (HV) & Minimum impact energy (J) & Maximum runout (mm) \\
+\midrule
+A & \([348,357.5]\) & 47 & 0.14 \\
+B & \([363,378]\) & 40 & 0.13 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Convective dryer energy \texorpdfstring{\((d,m)=(4,2)\)}{(4 inputs, 2 responses)}}
+
+\textbf{Decision variables.}
+Airflow (0.45--0.90 \(\mathrm{m^3/s}\)), supply-air temperature
+(65--105 \({}^\circ\mathrm C\)), residence time (8--22 min), and the
+recirculated fraction of exhaust air (0.05--0.42).
+
+\textbf{Intermediate responses.}
+\(E_H\) is heater energy and \(E_B\) is blower energy, each per
+kilogram of water removed (kWh/kg water). The moisture endpoint is
+held fixed by assumption, so the scores compare energy demand for a
+common drying task.
+
+\textbf{Reported objective.}
+Maximize \(-E_H-E_B\), which minimizes the total specific energy.
+Both affine covariance settings report this same scalar for the same
+design and seed. The exponential control instead reports
+\(\exp[-(E_H+E_B)/(1\units{kWh/kg})]\). It has no release gate and
+preserves the ranking of the affine score.
+
+\subsection{Wastewater nutrient removal and polishing \texorpdfstring{\((d,m)=(5,10)\)}{(5 inputs, 10 responses)}}
+
+\textbf{Decision variables.}
+Nominal treatment flow (3,500--8,500 \(\mathrm{m^3/day}\)),
+dissolved oxygen (1.0--3.5 mg \(\mathrm{O_2}\)/L), the ratio of
+recycled flow to incoming flow (0.30--1.00), the iron dose used to
+remove phosphorus (7--26 mg Fe/L), and the effective settling velocity
+in the final solids-removal stage (15--42 m/day).
+
+\textbf{Intermediate responses.}
+\(Q\) is nominal throughput (\(\mathrm{m^3/day}\)). A further nine
+responses comprise treated ammonia as nitrogen (mg N/L), phosphorus
+(mg P/L), and total suspended solids (mg TSS/L) in each of three
+conditions. The normal condition is the reference at
+\(20\,{}^\circ\mathrm C\). The peak condition uses 1.28 times nominal
+flow at \(18\,{}^\circ\mathrm C\) with higher incoming pollutant
+loads. The cold condition uses 1.05 times nominal flow at
+\(12\,{}^\circ\mathrm C\) with increased incoming ammonia.
+
+\textbf{Reported objective.}
+The score is \(Q\) when \emph{every} scenario meets the ammonia,
+phosphorus, and suspended solids limits of 5.2 mg N/L, 1.20 mg P/L,
+and 24 mg TSS/L, respectively. Otherwise the score is zero. These
+values are benchmark operating targets.
+
+\subsection{Electronics cooling \texorpdfstring{\((d,m)=(5,5)\) or \((3,3)\)}{(5 inputs, 5 responses, or 3 inputs, 3 responses)}}
+
+\textbf{Decision variables.}
+Compute load fraction (0.35--1.00), relative fan speed (0.55--1.00),
+the share of adjustable airflow sent to the first branch (0.22--0.75),
+duct gap (0.010--0.026 m), and recirculation fraction (0.02--0.22).
+
+\textbf{Intermediate responses.}
+\(Q\) is compute throughput (jobs/s). \(T_1,T_2,T_3\) are
+junction temperatures in three cooled branches (\({}^\circ\mathrm C\)).
+\(P\) is electrical power drawn by the fan (W).
+
+\textbf{Reported objective.}
+The gated problem scores \(Q\) when every junction is at most
+\(82\,{}^\circ\mathrm C\) and fan draw is at most 5.2 W, and scores
+zero otherwise. The ungated version fixes compute load at 0.675 and
+relative fan speed at 0.775. Its three controls are airflow split, duct
+gap, and recirculation. It models the three junction temperatures and
+returns \(-\max(T_1,T_2,T_3)\), so higher scores mean a cooler hottest
+component.
+
+\subsection{Warehouse dispatch \texorpdfstring{\((d,m)=(5,21)\)}{(5 inputs, 21 responses)}}
+
+\textbf{Decision variables.}
+Number of pickers (2--6), batch capacity (2--9 orders), batch-release
+timeout (2--12 min), number of packers (1--3), and picker walking speed
+(52--80 m/min). Picker and packer counts and batch capacity are integer
+controls.
+
+\textbf{Intermediate responses.}
+\(Q\) is mean completed throughput over 20 fixed workload scenarios
+(orders/h). \(D_j\) is the order turnaround time at the nearest-rank
+95th percentile in scenario \(j\) (min from order arrival to packing
+completion). Each scenario contains 72 orders, so this is the 69th
+smallest turnaround time. Thus \(h=(Q,D_1,\ldots,D_{20})\) has 21
+components.
+
+\textbf{Reported objective.}
+Return \(Q\) if the 19th smallest of \(D_1,\ldots,D_{20}\) is at most
+28 minutes. Otherwise return zero. There is a percentile within each
+scenario and then a second order statistic across the fixed scenarios.
+This rule controls tail delays without requiring the worst scenario
+to meet the target.
+
+\subsection{Battery-backed microgrid \texorpdfstring{\((d,m)=(5,4)\)}{(5 inputs, 4 responses)}}
+
+\textbf{Decision variables.}
+Inverter power (30--140 kW), battery nameplate energy (140--720 kWh),
+initial state-of-charge fraction reserved for resilience (0.32--0.88),
+the fraction of net critical load eligible for curtailment during the
+benchmark outage (0--0.18), and the grid-connected dispatch fraction
+(0.15--1.00).
+
+\textbf{Intermediate responses.}
+\(Q\) is avoided cost on a representative 24-hour grid-connected day
+relative to a 445 USD/day reference (USD/day). \(U_S\) and \(U_L\) are
+unserved energy after storage dispatch and permitted curtailment in a
+two-hour high-demand outage and a ten-hour endurance outage,
+respectively (kWh). \(R\) is the usable backup energy available at
+the start of an outage (kWh).
+
+\textbf{Reported objective.}
+Return \(Q\) when \(U_S\le30\) kWh, \(U_L\le70\) kWh, and \(R\ge160\)
+kWh. Otherwise return zero. The short outage emphasizes power
+capability and the long outage emphasizes duration.
+
+\subsection{Lettuce root-zone irrigation \texorpdfstring{\((d,m)=(5,6)\)}{(5 inputs, 6 responses)}}
+
+\textbf{Decision variables.}
+Water applied per pulse (5--18 mm), integer pulse interval (1--4 days),
+fraction delivered to the deep layer (0.05--0.45), daily drainage
+fraction (0.22--0.58 per day), and top-layer field capacity
+(0.24--0.31 \(\mathrm{m^3/m^3}\)).
+
+\textbf{Intermediate responses.}
+\(Q\) is predicted harvest over a 14-day operating window
+(\(\mathrm{kg/m^2}\)). The next four outputs are the shallow minimum,
+deep minimum, shallow maximum, and deep maximum volumetric moisture,
+in \(\mathrm{m^3/m^3}\). The upper layer is 120 mm thick and the
+lower layer is 180 mm thick. The moisture extrema use end-of-day
+minima and pre-uptake maxima, including the initial state.
+\(R\) is cumulative surface runoff over the window (mm of water
+over the bed area).
+
+\textbf{Reported objective.}
+Score \(Q\) if shallow and deep moisture minima are at least 0.188
+and 0.194 \(\mathrm{m^3/m^3}\), both maxima are at most
+0.38 \(\mathrm{m^3/m^3}\), and runoff is at most 6 mm. Otherwise
+score zero. The moisture bands distinguish too-dry and too-wet runs
+while the runoff cap constrains excessive application.
+
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{2pt}
+\bibitem{rw} C. E. Rasmussen and C. K. I. Williams.
+\href{https://gaussianprocess.org/gpml/chapters/}{\emph{Gaussian Processes
+for Machine Learning}}. MIT Press, 2006.
+\bibitem{af} R. Astudillo and P. Frazier.
+\href{https://proceedings.mlr.press/v97/astudillo19a.html}{Bayesian
+Optimization of Composite Functions}. ICML, 2019.
+\bibitem{gardner} J. Gardner, M. Kusner, Z. Xu, K. Weinberger, and J. Cunningham.
+\href{https://proceedings.mlr.press/v32/gardner14.html}{Bayesian
+Optimization with Inequality Constraints}. ICML, 2014.
+\bibitem{calik} A. \c{C}al{\i}k, O. Dokuzlar, and N. U\c{c}ar.
+\href{https://bibliotekanauki.pl/articles/368557.pdf}{The effect of
+heat treatment on mechanical properties of 42CrMo4 steel}.
+\emph{Journal of Achievements in Materials and Manufacturing Engineering},
+98(1), 5--10, 2020. Table 2.
+\bibitem{haroon} K. Haroon et al.
+\href{https://doi.org/10.1111/ics.12536}{Use of inline near-infrared
+spectroscopy to predict the viscosity of shampoo using multivariate
+analysis}. \emph{International Journal of Cosmetic Science}, 2019.
+\bibitem{basf} BASF Engineering Plastics.
+\href{https://download.basf.com/p1/8a8082587fd4b608017fd634c46521c7/en/Estimating_Cooling_Times_in_Injection_Molding_Technical_Information_Englisch.pdf}{\emph{Estimating Cooling Times in Injection Molding}}.
+Technical information.
+\bibitem{pp} S. Marques, A. F. de Souza, J. Miranda, and I. Yadroitsau.
+\href{https://www.scielo.br/j/po/a/fkpWNPCCnfrTM5MGM85XHjP/}{Design
+of conformal cooling for plastic injection moulding by heat transfer
+simulation}. \emph{Pol\'imeros}, 2015.
+\bibitem{benkreira} H. Benkreira and J. B. Ikin.
+\href{https://doi.org/10.1016/j.ces.2016.04.053}{Slot coating minimum
+film thickness in air and in rarefied helium}. \emph{Chemical
+Engineering Science}, 150, 66--73, 2016.
+\bibitem{coating} S. Spiegel et al.
+\href{https://doi.org/10.1007/s11998-023-00877-1}{High-speed slot-die
+coating of primer layers for Li-ion battery electrodes: model
+calculations and experimental validation of the extended coating window
+depending on coating speed, coating gap and viscosity}.
+\emph{Journal of Coatings Technology and Research}, 21, 493--505, 2024.
+\bibitem{drying} European Commission Joint Research Centre.
+\href{https://bureau-industrial-transformation.jrc.ec.europa.eu/sites/default/files/2019-11/ENE_Adopted_02-2009.pdf}{\emph{Reference Document on Best Available
+Techniques for Energy Efficiency}}. Sec. 3.11.3.1, 2009.
+\bibitem{epa} U.S. Environmental Protection Agency.
+\href{https://nepis.epa.gov/Exe/ZyPURL.cgi?Dockey=P1008KTD.TXT}{\emph{Nutrient
+Control Design Manual}}. EPA/600/R-10/100, 2010.
+\bibitem{thermal}
+\href{https://doi.org/10.3390/electronics10030340}{Influence of selected
+factors on thermal parameters of the components of forced cooling
+systems of electronic devices}. \emph{Electronics}, 10(3), 340, 2021.
+\bibitem{doefans} U.S. Department of Energy.
+\href{https://www.energy.gov/sites/default/files/2014/05/f16/fan_sourcebook.pdf}{\emph{Improving
+Fan System Performance}}. A sourcebook for industry.
+\bibitem{warehouse} M. Schleyer and K. R. Gue.
+\href{https://doi.org/10.1016/j.tre.2011.10.010}{Throughput time
+distribution analysis for a one-block warehouse}. \emph{Transportation
+Research Part E}, 48(3), 652--666, 2012.
+\bibitem{reopt} National Renewable Energy Laboratory.
+\href{https://reopt.nrel.gov/tool/reopt-user-manual.pdf}{\emph{The REopt
+Web Tool User Manual}}.
+\bibitem{fao} R. G. Allen, L. S. Pereira, D. Raes, and M. Smith.
+\href{https://www.fao.org/4/X0490E/x0490e0e.htm}{\emph{Crop
+Evapotranspiration}}. FAO Irrigation and Drainage Paper 56, chapter 8,
+1998.
+\bibitem{lettuce}
+\href{https://pmc.ncbi.nlm.nih.gov/articles/PMC10353484/}{Performance
+analysis of two typical greenhouse lettuce production systems:
+commercial hydroponic production and traditional soil cultivation}.
+\emph{Frontiers in Plant Science}, 2023.
+\end{thebibliography}
+
+\end{document}

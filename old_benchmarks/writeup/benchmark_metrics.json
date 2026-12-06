@@ -1,0 +1,100 @@
+{
+  "metric_definitions": {
+    "auc_relative_difference_percent": "100 * (AUC(mean_HV_composite) - AUC(mean_HV_direct)) / AUC(mean_HV_direct); signed trapezoidal area over the adaptive phase",
+    "final_hv_relative_difference_percent": "100 * (mean_final_HV_composite - mean_final_HV_direct) / mean_final_HV_direct"
+  },
+  "trial_protocol": {
+    "trials_per_comparison": 10,
+    "selection": "first 10 paired trials (source indices 0 through 9)"
+  },
+  "benchmarks": {
+    "color_formulation": {
+      "dimension": "low",
+      "composite_logehvi_vs_logehvi": {
+        "auc_relative_difference_percent": 14.7436,
+        "final_hv_relative_difference_percent": 13.7582
+      },
+      "composite_stch_vs_stch": {
+        "auc_relative_difference_percent": 2.5901,
+        "final_hv_relative_difference_percent": 8.7302
+      }
+    },
+    "dtlz2": {
+      "dimension": "low",
+      "composite_logehvi_vs_logehvi": {
+        "auc_relative_difference_percent": 121.2746,
+        "final_hv_relative_difference_percent": 38.4321
+      },
+      "composite_stch_vs_stch": {
+        "auc_relative_difference_percent": 66.8648,
+        "final_hv_relative_difference_percent": 69.9089
+      }
+    },
+    "four_bar_truss": {
+      "dimension": "low",
+      "composite_logehvi_vs_logehvi": {
+        "auc_relative_difference_percent": 2.9133,
+        "final_hv_relative_difference_percent": 0.819
+      },
+      "composite_stch_vs_stch": {
+        "auc_relative_difference_percent": 5.1689,
+        "final_hv_relative_difference_percent": 0.6856
+      }
+    },
+    "rgb_nanoparticle": {
+      "dimension": "low",
+      "composite_logehvi_vs_logehvi": {
+        "auc_relative_difference_percent": 0.1781,
+        "final_hv_relative_difference_percent": 0.1512
+      },
+      "composite_stch_vs_stch": {
+        "auc_relative_difference_percent": -0.0734,
+        "final_hv_relative_difference_percent": 0.2664
+      }
+    },
+    "summit_snar": {
+      "dimension": "low",
+      "composite_logehvi_vs_logehvi": {
+        "auc_relative_difference_percent": 0.4971,
+        "final_hv_relative_difference_percent": 0.211
+      },
+      "composite_stch_vs_stch": {
+        "auc_relative_difference_percent": 1.4324,
+        "final_hv_relative_difference_percent": -0.3618
+      }
+    },
+    "langermann_ackley": {
+      "dimension": "high",
+      "composite_sp_stch_vs_sp_stch": {
+        "auc_relative_difference_percent": 6.6586,
+        "final_hv_relative_difference_percent": 3.586
+      },
+      "composite_morbo_vs_morbo": {
+        "auc_relative_difference_percent": 3.3414,
+        "final_hv_relative_difference_percent": 5.2921
+      }
+    },
+    "shallow_lake": {
+      "dimension": "high",
+      "composite_sp_stch_vs_sp_stch": {
+        "auc_relative_difference_percent": 4.7597,
+        "final_hv_relative_difference_percent": 8.6596
+      },
+      "composite_morbo_vs_morbo": {
+        "auc_relative_difference_percent": 2.5698,
+        "final_hv_relative_difference_percent": 4.0799
+      }
+    },
+    "rcm40": {
+      "dimension": "high",
+      "composite_sp_stch_vs_sp_stch": {
+        "auc_relative_difference_percent": -1.5684,
+        "final_hv_relative_difference_percent": 0.2303
+      },
+      "composite_morbo_vs_morbo": {
+        "auc_relative_difference_percent": 2.9782,
+        "final_hv_relative_difference_percent": 1.0837
+      }
+    }
+  }
+}

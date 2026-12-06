@@ -1,0 +1,179 @@
+\documentclass[10pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+
+\begin{document}
+
+\begin{table}[H]
+\centering
+\caption{Relative Composite gain over the matched Direct variant (\%). AUC
+integrates mean HV over the adaptive phase; Final is the last-evaluation HV.
+Positive values favor Composite.}
+\label{tab:relative-metrics}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{0.96\linewidth}{!}{%
+\begin{tabular}{llrr@{\hspace{10pt}\vrule\hspace{10pt}}llrr}
+\toprule
+\multicolumn{4}{c}{Low-dimensional} &
+\multicolumn{4}{c}{High-dimensional} \\
+\cmidrule(lr){1-4}\cmidrule(lr){5-8}
+Benchmark & Method & AUC & Final &
+Benchmark & Method & AUC & Final \\
+\midrule
+Color & LogEHVI & $+14.74$ & $+13.76$ &
+L--A & Sp-STCH & $+6.66$ & $+3.59$ \\
+Color & STCH & $+2.59$ & $+8.73$ &
+L--A & MORBO & $+3.34$ & $+5.29$ \\
+DTLZ2 & LogEHVI & $+121.27$ & $+38.43$ &
+Lake & Sp-STCH & $+4.76$ & $+8.66$ \\
+DTLZ2 & STCH & $+66.86$ & $+69.91$ &
+Lake & MORBO & $+2.57$ & $+4.08$ \\
+Truss & LogEHVI & $+2.91$ & $+0.82$ &
+RCM40 & Sp-STCH & $-1.47$ & $+0.32$ \\
+Truss & STCH & $+5.17$ & $+0.69$ &
+RCM40 & MORBO & $+2.45$ & $+0.79$ \\
+RGB & LogEHVI & $+0.30$ & $+0.23$ &
+RCM46 & STCH & $+1.05$ & $+0.42$ \\
+RGB & STCH & $+0.03$ & $+0.15$ &
+RCM46 & MORBO & $+8.25$ & $+5.35$ \\
+SNAr & LogEHVI & $+0.06$ & $+0.11$ &
+MOOPF & STCH & $-1.61$ & $-1.55$ \\
+SNAr & STCH & $+0.84$ & $-0.73$ &
+MOOPF & MORBO & $+20.92$ & $+23.50$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\paragraph{Multi-illuminant color formulation (Color; $d=6$, $K=6$, $N=2$).}
+The six inputs are hypothetical dye loadings.  Their fixed wavelength-dependent
+absorption increments are added to a substrate response, converted to
+reflectance through the Kubelka--Munk inverse, and integrated against CIE color
+matching curves under daylight and Illuminant A.  The intermediate vector is
+$h=(L_D^*,a_D^*,b_D^*,L_A^*,a_A^*,b_A^*)$, containing the signed Lab
+coordinates under both illuminants.  If $e_D$ and $e_A$ are the corresponding
+sample-minus-target color errors, the two objectives are
+$f_1=\lVert e_D\rVert_2/60$ and
+$f_2=\lVert e_A-e_D\rVert_2/18$.  The nonlinear norms discard error direction,
+whereas the intermediate representation retains it; the daylight coordinates
+also enter both objectives.
+
+\paragraph{DTLZ2 ($d=6$, $K=4$, $N=2$).}
+The five variables $x_2,\ldots,x_6$ define the distance
+$g(x)=\sum_{j=2}^{6}(x_j-0.5)^2$, and $x_1$ defines the angle
+$\theta=\pi x_1/2$.  The modeled response is
+$h=(g,\cos\theta,g,\sin\theta)$ and the known map is
+$f_1=(1+h_1)h_2$, $f_2=(1+h_3)h_4$.  Repeating $g$ gives each objective its
+own independently modeled component group.  Composition separates radial
+distance from angular tradeoff before their multiplicative aggregation, even
+though the two final objectives jointly determine both quantities.
+
+\paragraph{Four-bar truss RE21 (Truss; $d=4$, $K=8$, $N=2$).}
+The inputs are four allowable cross-sectional areas $a_1,\ldots,a_4$.  The
+intermediate response retains four member-level volume contributions and four
+member-level compliance contributions,
+\[
+h=\left(2a_1,\sqrt{2}a_2,\sqrt{a_3},a_4,
+\frac{2}{a_1},\frac{2\sqrt{2}}{a_2},
+-\frac{2\sqrt{2}}{a_3},\frac{2}{a_4}\right).
+\]
+The raw objectives are $V=L\sum_{k=1}^{4}h_k$ and
+$D=(FL/E)\sum_{k=5}^{8}h_k$, followed by fixed affine normalization.  Thus the
+outer map is essentially a pair of signed sums rather than a strongly
+information-losing nonlinear reduction, and the components expose separable
+member contributions.
+
+\paragraph{RGB-selective multilayer nanoparticle (RGB; $d=6$, $K=6$, $N=3$).}
+The inputs choose a core radius and five concentric shell thicknesses.  An exact
+multilayer Mie calculation produces a scattering spectrum at 201 wavelengths.
+For each target color band $b$, $I_b$ is integrated in-band scattering and
+$O_b$ is integrated out-of-band scattering.  The response and objectives are
+$h=(I_1,O_1,I_2,O_2,I_3,O_3)$ and
+$f_b=O_b/(I_b+O_b)$ for $b=1,2,3$.  Each objective has a disjoint component
+pair, the components remain oscillatory functions of layer geometry, and the
+ratio is invariant to their common scale.  The representation contains six
+independently modeled components and no component shared across objectives.
+
+\paragraph{Summit SNAr reaction (SNAr; $d=4$, $K=8$, $N=2$).}
+The inputs are residence time, pyrrolidine equivalents, inlet substrate
+concentration, and temperature.  A five-species plug-flow kinetic system is
+integrated by RK4 to obtain outlet concentrations $C^{\mathrm{out}}$ and flow
+$F$.  The retained response is
+$h=(C^{\mathrm{out}}_2,F,C^{\mathrm{out}}_0,\ldots,
+C^{\mathrm{out}}_4,F)$, so product concentration and flow are repeated in
+objective-specific groups.  The first objective is one minus clipped,
+normalized space-time yield; the second is a normalized E-factor constructed
+from solvent and outlet waste mass.  Flow algebraically cancels from the
+E-factor, and all concentrations arise from the same coupled kinetic solve.
+The decomposition is therefore mechanistic but correlated and partly
+redundant.
+
+\paragraph{Latent Langermann--Ackley (L--A; $d=600$, $K=12$, $N=2$).}
+A fixed matrix $A\in\mathbb{R}^{6\times600}$ with orthonormal rows maps the
+nominally 600-dimensional design to $z=8A(x-\tfrac12\mathbf{1})$.  The response
+is $h=(z,z)$, an objective-specific duplication of the six active coordinates.
+One known outer function is a normalized Langermann landscape,
+\[
+f_1(z)=\frac{13-\sum_{i=1}^{5}c_i
+\exp(-\lVert z-C_i\rVert_2^2/\pi)
+\cos(\pi\lVert z-C_i\rVert_2^2)}{26},
+\]
+and the other is normalized Ackley.  The final objectives are nonlinear and
+multimodal, but every input affects them through an exact six-dimensional
+linear projection, so the benchmark has effective dimension six despite its
+600-dimensional input.
+
+\paragraph{Shallow-lake management (Lake; $d=100$, $K=21$, $N=2$).}
+Each input is one annual phosphorus-release decision in a 100-year policy.  The
+lake-state recurrence is evaluated over 100 fixed inflow scenarios, and their
+mean phosphorus trajectory is divided into twenty five-year blocks.  Components
+$h_1,\ldots,h_{20}$ are the normalized peak phosphorus levels within those
+blocks, while $h_{21}$ is normalized discounted economic utility.  The known
+map is $f_1=\max_{b=1}^{20}h_b$ and $f_2=1-h_{21}$.  The final water-quality
+objective discards which time block is currently limiting, whereas the
+intermediate vector retains the entire set of competing block peaks.
+
+\paragraph{RCM40 power flow ($d=34$, $K=29$, $N=2$).}
+The first 26 inputs specify real and imaginary voltage components at buses
+2--14 of the IEEE-14 system; the final eight nominal inputs are inactive in the
+implemented objective slice.  From $I=YV$ and
+$S=V\odot\overline{I}$, let $P=\Re S$ and $Q=\Im S$.  The response and outer
+map are
+\[
+h=(P_{1:14},Q_{1:14},\Im I_2),\qquad
+f_1=\sum_{b=1}^{14}P_b,\quad
+f_2=-\Im I_2+\sum_{b=2}^{14}Q_b.
+\]
+The map from 29 bus-level quantities to two objectives is linear with a
+constant Jacobian, while the components are strongly correlated through the
+same network equations.
+
+\paragraph{RCM46 power flow ($d=34$, $K=45$, $N=4$).}
+RCM46 retains the same 14-bus active and reactive powers and additionally
+passes through four generator setpoints and 13 non-slack voltage magnitudes:
+$h=(P_{1:14},Q_{1:14},P^g_{1:4},|V_{2:14}|)$.  The four objectives are
+quadratic fuel cost
+$\sum_j[b_jP^g_j+c_j(P^g_j)^2]$, total active power $\sum_bP_b$, total
+reactive power $\sum_bQ_b$, and voltage deviation
+$\sum_{b=2}^{14}(1-|V_b|)^2$.  The map is separable and mostly additive, but
+the composite representation requires 45 independently modeled components for
+four objectives.
+
+\paragraph{Five-objective optimal power flow (MOOPF; $d=34$, $K=54$, $N=5$).}
+MOOPF extends RCM46 with nine Kessel--Glavitsch voltage-stability indices for
+the load buses.  With the admittance matrix partitioned into load and generator
+blocks, these components are
+$L_j=|1-\sum_{i\in\mathcal{G}}F_{ji}V_i/V_j|$ with
+$F=-Y_{LL}^{-1}Y_{LG}$.  The complete response is
+$h=(h_{\mathrm{RCM46}},L_{1:9})$.  The first four objectives are the RCM46
+objectives and the fifth is the worst-bus stability index
+$f_5=\max_jL_j$.  This maximum discards active-bus identity, while the
+intermediate representation contains 54 components across five objectives.
+
+\end{document}

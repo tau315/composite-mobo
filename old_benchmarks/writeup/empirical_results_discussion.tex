@@ -1,0 +1,536 @@
+\documentclass[10pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+
+\begin{document}
+
+\section{Empirical results}
+\label{sec:empirical-results}
+
+We measure performance using dominated hypervolume. For each method pair, the
+reported relative change is
+\begin{equation}
+\Delta_{\mathrm{HV}}
+=
+100\,
+\frac{
+  \overline{\mathrm{HV}}_{\mathrm{composite}}
+  -
+  \overline{\mathrm{HV}}_{\mathrm{direct}}
+}{
+  \overline{\mathrm{HV}}_{\mathrm{direct}}
+}.
+\end{equation}
+The primary benchmarks contain 10 independent trials with matched initial
+designs between direct and composite methods. The low-dimensional experiments
+use 5 initial evaluations and 40 subsequent evaluations, while the
+high-dimensional experiments use 20 initial evaluations and 100 subsequent
+evaluations.
+
+Composition produced a positive trend under both tested solver families on
+color formulation, DTLZ2, four-bar truss, Langermann--Ackley, and shallow lake,
+although the magnitude and persistence of the improvement varied. The largest
+low-dimensional improvements occurred on color formulation and DTLZ2.
+
+Color formulation chooses six dye concentrations and evaluates the resulting
+reflectance under daylight and tungsten illuminants. Its six components are the
+CIE Lab coordinates under the two illuminants, while its two objectives are
+norms measuring daylight color error and illuminant-dependent mismatch.
+Composite qLogEHVI and composite Tchebycheff improved final hypervolume by
+\(13.76\%\) and \(8.73\%\), respectively, and composition won all 10 paired
+trials for both methods.
+
+DTLZ2 separates a six-dimensional design into a distance term,
+\begin{equation}
+g(x)=\sum_{j=2}^{6}(x_j-0.5)^2,
+\end{equation}
+and an angle determined by \(x_1\), before constructing
+\begin{align}
+f_1(x)&=(1+g(x))\cos(\pi x_1/2),\\
+f_2(x)&=(1+g(x))\sin(\pi x_1/2).
+\end{align}
+Composition improved final hypervolume by \(38.43\%\) with qLogEHVI and
+\(69.91\%\) with Tchebycheff, winning 10 of 10 and 9 of 10 paired trials,
+respectively. Because
+\begin{align}
+1+g(x)&=\sqrt{f_1(x)^2+f_2(x)^2},\\
+\frac{\pi x_1}{2}&=\operatorname{atan2}\bigl(f_2(x),f_1(x)\bigr),
+\end{align}
+the two objectives jointly retain the latent state. The DTLZ2 improvement
+therefore cannot be explained by information loss alone. Instead, composition
+exposes an additive quadratic distance factor and a one-dimensional angular
+factor that are multiplicatively coupled in the direct objectives.
+
+The high-dimensional shallow-lake benchmark chooses 100 annual phosphorus
+release decisions while trading economic utility against worst-period
+pollution. The composite representation contains twenty five-year phosphorus
+peaks and discounted utility; the environmental objective is the maximum of
+the twenty peaks. Composition improved final hypervolume by \(8.66\%\) with
+spherical Tchebycheff and \(4.08\%\) with MORBO. These gains occurred in 10 of
+10 and 8 of 10 paired trials, respectively. The maximum removes the identity of
+the limiting time block and the values of nearly limiting blocks, whereas the
+component observations retain the temporal pollution profile.
+
+Langermann--Ackley has 600 nominal inputs, but both objectives depend on only
+six dense linear projections. Nonlinear, multimodal Langermann and Ackley
+functions are subsequently applied to these projections. Composition therefore
+exposes an exact six-dimensional active subspace inside the 600-dimensional
+design space. The final gains were more moderate: \(3.59\%\) for spherical
+Tchebycheff and \(5.29\%\) for MORBO, with composition ahead in 7 of 10 and 8
+of 10 trials. These results are positive but less statistically decisive than
+the color, DTLZ2, and shallow-lake results.
+
+Four-bar truss provides an important qualification. Four cross-sectional areas
+determine member-level volume and displacement contributions, and the two
+engineering objectives are linear sums of these eight components. At evaluation
+10, composition improved hypervolume by approximately \(7.75\%\) for qLogEHVI
+and \(18.03\%\) for Tchebycheff. At the final evaluation, however, the
+differences decreased to \(0.82\%\) and \(0.69\%\). Composition therefore
+accelerated early learning, but direct models eventually learned the relatively
+simple four-dimensional objectives.
+
+Several contrast benchmarks showed little final improvement. The RGB
+nanoparticle benchmark chooses a core radius and five shell thicknesses and
+uses a multilayer Mie-scattering simulator to optimize red, green, and blue
+spectral selectivity. For each color band, the components are in-band and
+out-of-band integrated scattering, and the minimized objective is the
+out-of-band fraction
+\begin{equation}
+f_b=\frac{O_b}{I_b+O_b}.
+\end{equation}
+Final differences were only \(+0.23\%\) for qLogEHVI, \(+0.15\%\) for
+Tchebycheff, and \(+0.17\%\) for MORBO. Thus, the nonlinear ratio alone did not
+produce a useful composite advantage.
+
+Summit SNAr chooses residence time, reagent equivalents, inlet concentration,
+and temperature for a five-species kinetic reaction model. The objectives
+measure productivity and waste, while the components include product
+concentration, outlet species concentrations, and flow. Product concentration
+and flow are repeated in separate objective-specific component groups. Final
+differences were \(+0.11\%\) for qLogEHVI, \(-0.73\%\) for Tchebycheff, and
+\(+0.06\%\) for MORBO. Some composite curves improved more quickly early in
+the budget, but the direct methods caught up by the final evaluation.
+
+RCM40 was also practically neutral. This power-flow-derived benchmark exposes
+29 bus-level active-power, reactive-power, and current quantities before
+combining them through two linear objectives. Composite spherical Tchebycheff
+and composite MORBO changed final hypervolume by only \(+0.32\%\) and
+\(+0.79\%\). This contrasts with shallow lake: both representations contain
+many components, but the lake components retain the identity and temporal
+location of competing worst-case states, whereas RCM40 primarily decomposes
+fixed linear sums into correlated bus quantities.
+
+Finally, several benchmarks showed strong dependence on the optimization
+method. Five shifted Ackley uses ten full-dimensional, objective-specific
+components for five shifted and rotated Ackley objectives. Composition changed
+final hypervolume by \(-0.86\%\) with fixed Tchebycheff but \(+5.01\%\) with
+MORBO. RCM46 reconstructs four power-system objectives from 45 bus- and
+generator-level quantities; its corresponding changes were \(+0.42\%\) and
+\(+5.35\%\). MOOPF extends RCM46 to five objectives and 54 components,
+including a voltage-stability objective defined by the maximum of nine
+bus-level stability indices. Composition changed final hypervolume by
+\(-1.55\%\) with fixed Tchebycheff but \(+23.50\%\) with MORBO.
+
+Fixed and spherical Tchebycheff should not be conflated in these comparisons.
+Separate spherical-Tchebycheff archives show gains of \(19.01\%\) on RCM46 and
+\(14.64\%\) on MOOPF. These archives contain only 18 and 13 completed paired
+trials, respectively, but composition is ahead in every archived trial.
+Therefore, these benchmarks support a representation--optimizer interaction
+rather than a general failure of Tchebycheff scalarization. In addition, the
+saved MORBO contrast runs use different initial histories for the direct and
+composite methods. Their mean differences are descriptive and should not be
+treated as paired evidence until they are rerun with matched initial designs.
+
+
+\section{Discussion and limitations}
+\label{sec:discussion}
+
+The experiments do not establish a universal rule for when composite modeling
+will improve multi-objective Bayesian optimization. Instead, they provide
+empirical contrasts that motivate several testable working explanations.
+
+\paragraph{Structured intermediate dependence.}
+Composition appears most useful when the intermediate representation exposes
+specific structure in how the design variables affect the system. DTLZ2
+separates distance from angular position, Langermann--Ackley exposes six active
+directions inside 600 dimensions, four-bar truss separates one-variable member
+responses, and shallow lake exposes temporally localized pollution states.
+These structures are identifiable before running BO: they correspond to
+additivity, low effective dimension, restricted variable dependence, or
+localized temporal dependence.
+
+The negative examples expose less favorable structure. Each Five-Ackley
+objective has a separate center and rotation, and its cosine-average component
+is already full-dimensional and multimodal. The nanoparticle components retain
+the oscillatory Mie-scattering physics. Summit SNAr exposes concentrations
+generated by the same coupled nonlinear kinetic system. In these cases,
+replacing each final objective with several components does not clearly replace
+a difficult surface with simpler ones. The evidence therefore suggests that
+the relevant question is not merely whether an objective can be written as a
+composition, but whether the known decomposition exposes more organized input
+dependence.
+
+\paragraph{Aggregation that collapses locally different states.}
+A useful outer aggregation can map multiple attainable component states to the
+same objective value even though those states respond differently to subsequent
+design changes. This is more precise than requiring the outer map to be
+``nonlinear.'' In color formulation, two Lab error vectors can have equal norm
+but different directions. The daylight objective treats them as equal, but
+their responses under tungsten illumination can differ. Observing the signed
+Lab coordinates preserves this distinction, consistent with the persistent
+\(8.73\%\)--\(13.76\%\) gains.
+
+Shallow lake provides a second example. Two release policies can have the same
+maximum pollution while reaching that maximum in different five-year blocks.
+Changing an early release and changing a late release affect these profiles
+differently. The final maximum removes the active block, the remaining block
+values, and the distance to an active-block switch. Retaining the twenty block
+peaks is consistent with the observed \(4.08\%\)--\(8.66\%\) final gains.
+
+MOOPF similarly takes the maximum of nine voltage-stability indices, removing
+the identity of the limiting bus. Its large MORBO and spherical-Tchebycheff
+gains are consistent with the same explanation, although the neutral fixed
+Tchebycheff result shows that preserving this information does not guarantee
+that every acquisition strategy will exploit it.
+
+Nonlinear or many-to-one aggregation is nevertheless insufficient by itself.
+The nanoparticle objectives are nonlinear ratios and therefore remove absolute
+scattering scale, yet all tested methods finish within \(0.23\%\) of their
+direct counterparts. In this problem, absolute scale is largely irrelevant to
+the defined selectivity objective. Furthermore, if \(T\) denotes total
+integrated scattering, then
+\begin{equation}
+O_b=T-I_b,
+\end{equation}
+so the nominal six-component representation is algebraically redundant.
+Composition retains additional quantities, but not necessarily additional
+information that changes which design should be evaluated next.
+
+Nonlinearity is also not necessary. Four-bar truss has a linear outer
+aggregation but exhibits a substantial early benefit because the member-level
+terms have separable one-variable dependence. The benchmark contrasts therefore
+suggest that what is exposed or removed by the representation matters more than
+whether the outer map is formally nonlinear.
+
+\paragraph{Component reuse versus duplication.}
+Component reuse occurs when one modeled physical quantity feeds multiple
+objective maps. If
+\begin{align}
+f_1(x)&=\ell_1\bigl(z(x),u(x)\bigr),\\
+f_2(x)&=\ell_2\bigl(z(x),v(x)\bigr),
+\end{align}
+reuse fits one GP for \(z(x)\), and the same posterior sample of \(z\) is passed
+to both objectives. This preserves the known dependence between the objective
+predictions.
+
+Color formulation contains genuine reuse. The daylight Lab coordinates are
+modeled once and used in both daylight color error and illuminant-dependent
+mismatch. Uncertainty in the daylight state therefore affects both objectives
+coherently.
+
+Duplication instead returns two copies of the same physical quantity and fits
+them as independent outputs. Summit SNAr repeats product concentration and flow
+in separate objective-specific groups. The repeated outputs do not add
+measurements, and independent posterior samples do not enforce their known
+equality. Flow also cancels algebraically from the E-factor, further reducing
+the value of its duplicated representation. The nearly neutral SNAr result is
+consistent with duplication imposing model burden without supplying additional
+decision-relevant structure.
+
+This comparison is suggestive rather than causal. DTLZ2 duplicates its distance
+term, and Langermann--Ackley duplicates its six latent projections, yet both
+benefit from composition. In those benchmarks, the simplicity of the exposed
+factorization appears to outweigh the duplication cost. A direct reuse
+ablation, in which repeated quantities are merged without changing the final
+objectives, is needed to isolate this effect.
+
+\paragraph{Number, redundancy, and dependence of component models.}
+The composite methods fit one independent GP for every component. Every
+evaluated design supplies an observation to every GP, so the data are not
+divided among the components. However, increasing \(K\) increases the number of
+uncertain component functions whose posterior samples are propagated through
+the outer map. When the components are duplicated or strongly correlated, the
+independent models also ignore known physical relationships.
+
+The empirical results show that component count is not decisive by itself.
+Color formulation succeeds with six components, while nanoparticle design is
+neutral with the same number. Shallow lake succeeds with 21 components, while
+RCM40 is neutral with 29. DTLZ2 and Langermann--Ackley benefit despite exact
+duplication. A more plausible explanation is therefore a tradeoff between the
+useful structure exposed by the components and the number, redundancy,
+dependence, and intrinsic difficulty of the component functions.
+
+The RCM family illustrates the unfavorable side of this tradeoff. RCM40 expands
+two objectives into 29 correlated electrical quantities and then combines them
+through fixed linear sums. RCM46 uses 45 components for four objectives, and
+MOOPF uses 54 for five. These representations may expose meaningful bus-level
+state, but they also require many independently fitted surrogates. The mixed
+results suggest that the acquisition strategy determines whether the exposed
+state outweighs this modeling burden.
+
+\paragraph{Dependence on acquisition and scalarization.}
+Five-Ackley, RCM46, and MOOPF provide direct empirical evidence that the same
+representation can behave differently under different optimization methods.
+Their fixed-Tchebycheff changes are \(-0.86\%\), \(+0.42\%\), and
+\(-1.55\%\), whereas their MORBO mean changes are \(+5.01\%\), \(+5.35\%\),
+and \(+23.50\%\). The separate spherical-Tchebycheff runs on RCM46 and MOOPF
+are also strongly positive.
+
+Several mechanisms could produce this interaction. Hypervolume-based methods
+use the sampled objective vector directly, whereas scalarization compresses
+that vector into weighted subproblems. MORBO's local trust regions may benefit
+from component models that are locally accurate even when their global fits
+remain uncertain. In many-objective problems, the selected scalarization
+weights may also cover the attainable tradeoffs differently. These mechanisms
+remain hypotheses; they require matched initial designs and controlled
+comparisons between acquisition strategies.
+
+\paragraph{Early versus persistent improvement.}
+Four-bar truss and Summit SNAr show that composition can improve early sample
+efficiency without changing final performance. Truss begins with gains of
+\(7.75\%\) and \(18.03\%\), but both direct methods nearly close the gap by
+evaluation 45. SNAr similarly shows early composite acceleration in some runs
+but finishes nearly tied. By contrast, the color, DTLZ2, and shallow-lake gains
+persist to the final budget. Future evaluations should therefore report both
+final hypervolume and learning-curve measures such as hypervolume area under
+the evaluation curve or the number of evaluations required to reach a fixed
+hypervolume.
+
+\paragraph{Future tests.}
+The proposed explanations can be isolated through controlled ablations. First,
+duplicated quantities in DTLZ2, Langermann--Ackley, and SNAr can be merged so
+that one component posterior is reused across objective maps. Second,
+independent component GPs can be compared with correlated multi-output models
+that enforce known physical relationships. Third, the number of components can
+be varied while holding the final objectives fixed. Fourth, linear, norm,
+ratio, and maximum outer maps can be applied to the same underlying component
+functions to separate aggregation effects from simulator difficulty. Fifth,
+direct and composite models can be compared using held-out predictive error and
+calibration for both components and final objectives. Several of these
+structural questions can first be studied in matched single-objective BO and
+BOCF experiments before examining their interaction with multi-objective
+acquisition.
+
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This study applies composite Bayesian optimization to multi-objective
+scientific design problems in which observable intermediate quantities are
+available. Composition produces clear improvements in several problems, little
+final difference in others, and strong interactions with the optimization
+method. The benchmark contrasts suggest that composition is most promising
+when the intermediate representation exposes separable, low-dimensional,
+shared, or regime-specific structure that is obscured by the final objectives,
+and when this information outweighs the redundancy and uncertainty introduced
+by the additional component models. Controlled ablations and matched
+acquisition comparisons are needed to determine which of these explanations
+generalize beyond the present applications.
+
+
+\appendix
+\section{Benchmark structures used in the empirical contrasts}
+\label{app:benchmark-structures}
+
+\paragraph{Color formulation.}
+Six normalized dye concentrations are mapped to physical loadings and combined
+with fixed absorption and scattering spectra using an opaque Kubelka--Munk
+model. The resulting reflectance is converted to CIE Lab coordinates under
+6504\,K daylight and 2856\,K tungsten illuminants. The six components are
+\begin{equation}
+h(x)=(L_D,a_D,b_D,L_A,a_A,b_A).
+\end{equation}
+For target coordinates \(t_D\) and \(t_A\), the objectives are
+\begin{align}
+f_1(x)&=\frac{\lVert h_D(x)-t_D\rVert_2}{60},\\
+f_2(x)&=
+\frac{
+  \left\lVert
+    \bigl(h_A(x)-t_A\bigr)-\bigl(h_D(x)-t_D\bigr)
+  \right\rVert_2
+}{18}.
+\end{align}
+The benchmark represents the tradeoff between matching a target under daylight
+and maintaining that match when the illuminant changes. It is a deterministic
+analytic simulator rather than an experimental dataset.
+
+\paragraph{DTLZ2.}
+The six-dimensional synthetic benchmark uses
+\begin{equation}
+g(x)=\sum_{j=2}^{6}(x_j-0.5)^2,
+\qquad
+\theta(x)=\frac{\pi x_1}{2}.
+\end{equation}
+The implemented component vector is
+\begin{equation}
+h(x)=\bigl(g(x),\cos\theta(x),g(x),\sin\theta(x)\bigr),
+\end{equation}
+and the objectives are
+\begin{align}
+f_1(x)&=(1+h_1(x))h_2(x),\\
+f_2(x)&=(1+h_3(x))h_4(x).
+\end{align}
+There are four modeled outputs but only three unique quantities because
+\(g(x)\) is repeated. Variables \(x_2,\ldots,x_6\) control distance from the
+Pareto set, while \(x_1\) controls position along the quarter-circle Pareto
+front.
+
+\paragraph{Four-bar truss.}
+Four variables specify structural member cross-sectional areas. The components
+contain four member-level contributions to material volume and four signed
+contributions to loaded-joint displacement:
+\begin{equation}
+\begin{split}
+h(x)=\bigl(&2a_1,\sqrt{2}a_2,\sqrt{a_3},a_4,\\
+           &2/a_1,2\sqrt{2}/a_2,-2\sqrt{2}/a_3,2/a_4\bigr).
+\end{split}
+\end{equation}
+The two objectives are normalized affine sums of the corresponding component
+groups. The benchmark models the engineering tradeoff between using less
+material and limiting structural displacement.
+
+\paragraph{Langermann--Ackley.}
+The high-dimensional synthetic benchmark first projects
+\(x\in[0,1]^{600}\) into six dense active coordinates,
+\begin{equation}
+z(x)=8P(x-0.5),
+\qquad
+P\in\mathbb{R}^{6\times600},
+\qquad
+PP^\top=I.
+\end{equation}
+The component vector contains two copies,
+\begin{equation}
+h(x)=\bigl(z(x),z(x)\bigr),
+\end{equation}
+so 12 independent component GPs model only six unique linear quantities. The
+first objective applies a multimodal Langermann function to \(z\), while the
+second applies Ackley. The exact objectives vary only along a six-dimensional
+linear subspace despite the 600-dimensional design space.
+
+\paragraph{Shallow lake.}
+Each of 100 design variables specifies an annual phosphorus release
+\(r_t=0.1x_t\). For fixed stochastic-inflow scenarios, the lake state evolves
+according to
+\begin{equation}
+P_{t+1}
+=
+0.58P_t
++
+\frac{P_t^2}{1+P_t^2}
++
+r_t
++
+\xi_t.
+\end{equation}
+The ensemble-mean trajectory is divided into twenty five-year blocks. The
+components are the normalized maximum phosphorus level in each block and
+normalized discounted utility:
+\begin{equation}
+h(x)=\bigl(b_1(x),\ldots,b_{20}(x),u(x)\bigr).
+\end{equation}
+The minimized objectives are
+\begin{equation}
+f_1(x)=\max_{j=1,\ldots,20}b_j(x),
+\qquad
+f_2(x)=1-u(x).
+\end{equation}
+The problem represents the tradeoff between economic benefit from phosphorus
+release and long-term ecological damage.
+
+\paragraph{RGB nanoparticle.}
+Six variables specify a core radius and five concentric shell thicknesses. A
+multilayer Mie calculation evaluates scattering over wavelengths from
+350--750\,nm. For each red, green, and blue target band, the components are
+integrated in-band and out-of-band scattering,
+\begin{equation}
+h(x)=(I_R,O_R,I_G,O_G,I_B,O_B),
+\end{equation}
+and the three minimized objectives are
+\begin{equation}
+f_b(x)=\frac{O_b(x)}{I_b(x)+O_b(x)},
+\qquad
+b\in\{R,G,B\}.
+\end{equation}
+These objectives reward scattering concentrated inside each target band.
+Because \(O_b=T-I_b\), where \(T\) is total integrated scattering, the six
+components satisfy exact algebraic relationships that are not enforced by the
+independent GP models.
+
+\paragraph{Summit SNAr.}
+Four variables specify residence time, pyrrolidine equivalents, inlet
+concentration, and temperature. A five-species, four-reaction kinetic model is
+integrated using a fixed-step Runge--Kutta solver. Its objectives minimize
+normalized negative space-time yield and normalized E-factor, corresponding to
+low productivity and high waste. The component vector is
+\begin{equation}
+h(x)=(c_P,Q,c_0,c_1,c_P,c_3,c_4,Q),
+\end{equation}
+where \(c_P\) is product concentration and \(Q\) is total flow. Product
+concentration and flow are repeated because the two objective groups are
+modeled independently. Flow subsequently cancels from the E-factor ratio.
+
+\paragraph{RCM40 and RCM46.}
+The implemented RCM40 function maps rectangular bus-voltage coordinates to 14
+active-power injections, 14 reactive-power injections, and one current
+component. Its two objectives are fixed linear sums of these 29 quantities.
+Only 26 of the nominal 34 inputs affect the outputs.
+
+RCM46 uses the same voltage quantities together with four active generator
+setpoints and 13 voltage magnitudes, giving 45 components. Its four objectives
+represent quadratic fuel cost, total active loss, total reactive loss, and
+squared voltage deviation. Only 30 of the nominal 34 inputs are active. The
+current implementations omit the feasibility and operational constraints of
+the original optimal-power-flow problems. They should therefore be interpreted
+as box-constrained power-flow-derived test functions rather than physically
+feasible OPF studies.
+
+\paragraph{Five shifted Ackley.}
+This synthetic benchmark has six design variables and five objectives. Each
+objective uses a different center \(c_i\) and orthogonal rotation \(R_i\):
+\begin{equation}
+z_i(x)=8R_i(x-c_i).
+\end{equation}
+The two components for objective \(i\) are
+\begin{align}
+a_i(x)&=\operatorname{mean}\bigl(z_i(x)^2\bigr),\\
+b_i(x)&=\operatorname{mean}\bigl(\cos(2\pi z_i(x))\bigr),
+\end{align}
+and the normalized Ackley objective is
+\begin{equation}
+f_i(x)
+=
+\frac{
+  -20\exp\bigl(-0.2\sqrt{a_i(x)}\bigr)
+  -\exp\bigl(b_i(x)\bigr)
+  +20+e
+}{
+  20+e-e^{-1}
+}.
+\end{equation}
+The benchmark contains ten objective-specific components with no sharing
+between objectives. The periodic components remain multimodal functions of all
+six inputs.
+
+\paragraph{MOOPF.}
+MOOPF extends the RCM46 construction with nine load-bus Kessel--Glavitsch
+voltage-stability indices,
+\begin{equation}
+L_j(x)
+=
+\left|
+1-
+\frac{\sum_i F_{ji}V_i(x)}{V_j(x)}
+\right|.
+\end{equation}
+The fifth objective is
+\begin{equation}
+f_5(x)=\max_j L_j(x).
+\end{equation}
+The complete representation contains 54 components and five objectives. The
+maximum removes the identity and values of the nonlimiting buses. As with the
+RCM implementations, the current benchmark omits the original feasibility
+constraints and has four inactive nominal inputs.
+
+\end{document}

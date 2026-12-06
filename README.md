@@ -1,113 +1,46 @@
-# Composite multi-objective Bayesian optimization benchmarks
+# Composite GP benchmarks for manufacturing and operating constraints
 
-This repository tests one question: does modeling known intermediate responses
-and composing them into objectives improve dominated hypervolume at a fixed
-number of expensive design evaluations?
+The [paper source](writeup/physical_benchmarks.latex) describes the benchmark motivation, Bayesian optimization methods, physical assumptions, and all 17 comparisons. Its benchmark appendix specifies the decision variables, input ranges, units, intermediate responses, dimensions, and final objective maps. The simulator implementations live in the benchmark scripts. The LaTeX source embeds the report plots, so it needs no separate figure files.
 
-## Canonical paper suite
-
-These are the five benchmark entry points. Other `benchmark_*.py` files are
-legacy implementations and are not part of the paper protocol.
-
-| Script | Kind | d | Objectives | Default evaluations |
-|---|---|---:|---:|---:|
-| `benchmark_dtlz2_6d.py` | low-D synthetic | 6 | 2 | 45 |
-| `benchmark_nanoparticle_discrete.py` | low-D scientific | 6 | 3 | 45 |
-| `benchmark_rcm40_balanced.py` | moderate-D scientific | 34 | 3 | 45 |
-| `benchmark_langermann_ackley_600d.py` | high-D synthetic | 600 | 2 | 120 |
-| `benchmark_cort_tg119_composition.py` | high-D scientific | 418 | 3 | 120 |
-
-Low-dimensional scripts compare objective-GP versus composite versions of
-qLogEHVI (labeled Hypervolume) and smooth Tchebycheff BO. High-dimensional
-scripts compare objective versus composite spherical-linear Tchebycheff BO and
-objective versus composite MORBO. MORBO uses the vendored joint-batch engine in
-`morbo/`; the separate handwritten sequential implementation in `solvers.py`
-is not used by the canonical runner.
-
-Every paired method receives the same seeded initial design and exactly the
-same number of design evaluations. A component vector and the objectives
-composed from it count as one evaluation; composite solvers never call the
-simulator again to reconstruct the objective.
-
-Scientific-oracle evaluation caches are cleared before every method so a
-composite run cannot reuse simulator values from its direct counterpart.
-CORT's one-time matrix loading and fixed normalization setup occur before
-solver timing.
-
-## Running
-
-The code requires Python with PyTorch, BoTorch, GPyTorch, NumPy, SciPy, and
-Matplotlib. Run the complete paper suite from the repository root with:
+## Run the suite
 
 ```powershell
-python benchmark_dtlz2_6d.py
-python benchmark_nanoparticle_discrete.py
-python benchmark_rcm40_balanced.py
-python benchmark_langermann_ackley_600d.py
-python benchmark_cort_tg119_composition.py
+python -m pip install -r requirements.txt
+python benchmark_shampoo.py --quick --output-dir benchmark_results/smoke/physical
+Get-ChildItem -Filter 'benchmark_*.py' | ForEach-Object { python $_.FullName }
 ```
 
-Each command defaults to 10 trials and the paper budget in the table. The two
-high-dimensional commands are intentionally expensive. Use `--quick` for a
-five-evaluation installation smoke test, for example:
+The defaults are 10 paired trials and 45 evaluations per method, including five shared initial points. Every script exposes `--help`. Results from the dimensional benchmarks are in `benchmark_results/physical`. Earlier dimensionless runs remain in their original results paths, and the earlier multi-objective code is in [old_benchmarks](old_benchmarks/README.md).
+
+A smoke test is a short run that checks that a benchmark starts, fits its models, and writes data and plots. The quick defaults use one paired trial and seven total evaluations per method, including initialization. The historical `benchmark_results/smoke` folders contain development checks. The paper uses the full runs under `benchmark_results/physical`.
+
+| Benchmark | Inputs → responses | Model |
+|---|---:|---|
+| [Shampoo](benchmark_shampoo.py) | 6 → 4 | Salt-dependent viscosity, wash proxy, fragrance capacity, and anionic-load proxy |
+| [Injection molding](benchmark_injection_molding.py) | 6 → 5 | Plane-wall cooling, viscous fill, projected-area clamp force, and shrinkage bow |
+| [Barrier coating](benchmark_barrier_coating.py) | 5 → 4 | Metered web-flow balance, viscocapillary coating limit, and dryer residence time |
+| [Heat treatment](benchmark_heat_treatment.py) | 5 → 4 | Measured 42CrMo4 hardness and impact curve with dimensional temper and energy corrections |
+| [Dryer energy](benchmark_dryer_energy.py) | 4 → 2 | Latent and sensible heat, blower power, and matched-prior covariance controls |
+| [Wastewater](benchmark_wastewater.py) | 5 → 10 | Mixed-tank ammonia removal, molar iron dosing, and suspended-solids polishing |
+| [Electronics cooling](benchmark_electronics_cooling.py) | 5 → 5 or 3 → 3 | Three-branch thermal resistance and airflow model with cubic fan power |
+| [Warehouse dispatch](benchmark_warehouse_dispatch.py) | 5 → 21 | Discrete-event arrivals, order batching, picking, and packing across 20 scenarios |
+| [Microgrid dispatch](benchmark_microgrid_dispatch.py) | 5 → 4 | 24-hour tariff and storage dispatch with two outage duty cycles |
+| [Irrigation](benchmark_irrigation.py) | 5 → 6 | Two-layer root-zone water balance, runoff, and water-limited harvest |
+
+The seven follow-ups can be reproduced with:
 
 ```powershell
-python benchmark_dtlz2_6d.py --quick
-python benchmark_nanoparticle_discrete.py --quick
-python benchmark_rcm40_balanced.py --quick
-python benchmark_langermann_ackley_600d.py --quick
-python benchmark_cort_tg119_composition.py --quick
+python benchmark_shampoo.py --variant loose
+python benchmark_shampoo.py --variant tight
+python benchmark_shampoo.py --start feasible
+python benchmark_shampoo.py --start all-rejected
+python benchmark_electronics_cooling.py --variant ungated
+python benchmark_dryer_energy.py --variant nonseparable
+python benchmark_dryer_energy.py --variant separable-exponential
 ```
 
-Use `--help` to override trials, budget, initial design size, scalarization
-weights, MORBO batch size, seed, or output directory. Budget overrides must
-satisfy the divisibility checks printed by the runner. For example, this runs
-one complete 45-evaluation DTLZ2 trial in a separate directory:
+## Outputs and report
 
-```powershell
-python benchmark_dtlz2_6d.py --trials 1 --output-dir benchmark_results/dtlz2_test
-```
+Each configuration writes `benchmark_data.npz`, `summary.json`, `objective_vs_evaluations.png`, and `auc_vs_evaluations.png`. Archive axes are method, trial, and evaluation, with a final input or response axis where relevant. `physical_designs` includes integer rounding for discrete controls. `designs` are the normalized GP inputs. Units and design bounds are archived. AUC is the trapezoidal area under the best-so-far trajectory, including the common initial evaluations. Larger AUC is favorable within a configuration.
 
-Each run creates two files under `benchmark_results/<problem>/`:
-
-- `hypervolume_vs_evaluations.png`: mean dominated hypervolume with standard
-  error bands across trials.
-- `benchmark_data.npz`: method names, evaluation indices, every trial's full
-  hypervolume trace, every evaluated design and objective vector, composite
-  component observations, scalarization weights/run IDs, runtimes, seeds,
-  ideal and reference points, and JSON-encoded protocol metadata.
-
-The `.npz` hypervolume array has shape
-`(method, trial, evaluation)`; the objective array has shape
-`(method, trial, evaluation, objective)`; and the design array has shape
-`(method, trial, evaluation, dimension)`. Component and scalarization arrays
-use method-labeled keys such as `components__composite_hypervolume`.
-
-## Scientific formulations
-
-- **Nanoparticle:** multilayer Mie scattering at exactly 450, 550, and 650 nm.
-  The three nonlinear objectives are unwanted-scattering fractions. There are
-  no wavelength-band sums or integrals in this version. The target and mean
-  off-target scattering are repeated in three objective-specific component
-  pairs, for six independently modeled component outputs.
-- **Balanced RCM40:** IEEE-14 admittance-matrix physics with the original 34
-  voltage and generator variables. The official problem's 26 power-balance
-  equalities are represented by a mean-squared residual objective so every
-  variable matters. This is an explicit bound-constrained reformulation of
-  RCM40, not the untouched constrained CEC problem.
-- **CORT TG-119:** 418 beamlet fluences act through public precomputed sparse
-  dose-influence matrices. The six observed dose statistics are composed into
-  a target hinge penalty and quadratic core/normal-tissue penalties. The first
-  run downloads the public TG-119 archive unless `CORT_TG119_DIR` points at an
-  extracted copy.
-
-The 600-D Langermann--Ackley synthetic case uses six deterministic dense
-orthonormal projections, duplicated into two independent objective-specific
-groups. It therefore has 600 ambient variables and six effective directions;
-the composite model fits 12 component GPs.
-
-Penicillin and SNAr are excluded from the canonical suite because their current
-oracles time-step dynamical systems. The old nanoparticle benchmark is excluded
-because it sums over 201 wavelengths. The old RCM40/RCM46 scripts are excluded
-because they omit the original equality constraints, leaving generator inputs
-irrelevant.
+Compile the paper source directly using `pdflatex writeup/physical_benchmarks.latex`. The embedded figures require PGFPlots with its fill-between library. The file can also be pasted into an Overleaf project's main document without uploading data files or images.

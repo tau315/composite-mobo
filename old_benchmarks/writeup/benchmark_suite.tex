@@ -1,0 +1,1443 @@
+\documentclass{article}
+
+% AI4Mat @ NeurIPS 2026 double-blind workshop submission.
+% This manuscript is intended as a short-form submission.
+\usepackage[dblblindworkshop]{neurips_2026}
+\workshoptitle{AI for Accelerated Materials Design (AI4Mat)}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{caption}  % provides \captionof
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{float}
+\usepackage{color-edits}
+\addauthor{ry}{purple}
+\addauthor{pb}{blue}
+\addauthor{pf}{red}
+\addauthor{ma}{orange}
+\addauthor{sg}{green}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\HV}{\operatorname{HV}}
+\newcommand{\cf}{\mathrm{CF}}
+\newcommand{\direct}{\mathrm{direct}}
+\newcommand{\composemap}{\ell}
+\newcommand{\resultplot}[2][]{%
+  \includegraphics[#1]{#2}%
+}
+
+\title{Investigating Composite Modeling in Multi-Objective Bayesian Optimization for Scientific Design}
+\author{}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Scientific design often requires balancing expensive, competing objectives using few experiments or simulations. Multi-objective Bayesian optimization (MOBO) uses Gaussian processes (GPs) to model the final objectives and sequentially selects promising designs using an acquisition function based on these models. However, in many applications, the final objectives combine observable intermediate responses through known functions, a structure that standard MOBO ignores. Prior work in single-objective optimization shows that modeling the intermediate responses with GPs and propagating their posterior distributions through the known functions to obtain posterior distributions over the final objectives can improve optimization performance. However, the value of this Composite modeling approach in MOBO remains unclear. Across eight low- and high-dimensional synthetic and application-inspired scientific and engineering design problems, we compare Direct versions that ignore this structure with Composite versions that exploit it for four MOBO methods. Composite modeling improves performance in most comparisons, but its gains vary substantially across problems and methods. By examining problems with large and small gains, we use our initial observations to motivate hypotheses about when Composite modeling is beneficial and propose a more systematic and rigorous approach for future investigation. Our work serves as an initial step toward characterizing when scientific design problems benefit from Composite modeling.
+% Scientific design often requires balancing expensive, competing objectives using
+% few experiments or simulations. Multi-objective Bayesian optimization (MOBO)
+% uses Gaussian processes (GPs) to model the final objectives and sequentially
+% selects promising designs using an acquisition function based on these models.
+% However, in many applications, objectives combine intermediate values through
+% known functions, a structure standard MOBO ignores. Although prior work shows
+% that exploiting this structure can improve single-objective optimization, its
+% value in MOBO remains unclear. Across eight low- and high-dimensional synthetic
+% and application-inspired scientific and engineering design problems, we compare
+% Direct versions that ignore this structure with Composite versions that exploit
+% it for four MOBO methods. Composite modeling improves performance in most
+% comparisons, although gains vary substantially across problems and methods. By
+% examining problems with large and small gains, we hypothesize that Composite
+% modeling is most beneficial when the known decomposition exposes simple,
+% predictable intermediate responses that are nonlinearly coupled in the final
+% objectives. These preliminary findings motivate a more systematic
+% investigation, serving as an initial step toward characterizing
+% when scientific design problems benefit from Composite modeling.
+\end{abstract}
+\section{Introduction}
+\label{sec:introduction}
+Scientific design often involves several competing goals. A material, for
+example, may need to perform well while also being inexpensive. Evaluating a
+design can require a costly physical experiment or a time-consuming simulation.
+We formulate this problem mathematically as
+\begin{equation}
+    \underset{\mathbf{x}\in\mathcal{X}}{\operatorname{minimize}}
+    \quad
+    \mathbf{f}(\mathbf{x})
+    =
+    \bigl(
+        f_1(\mathbf{x}),\ldots,f_N(\mathbf{x})
+    \bigr),
+    \qquad
+    \mathcal{X}\subseteq\mathbb{R}^d,
+    \label{eqn:mainproblem}
+\end{equation}
+where the $N$ objectives may conflict, so the goal is to identify designs that
+represent good tradeoffs. Multi-objective Bayesian optimization
+(MOBO) is an effective approach when evaluating $\mathbf{f}$ is expensive
+\cite{gopakumar2018multiobjective,knowles2006parego}. MOBO builds Gaussian
+process (GP) models \cite{rasmussen2006gaussian} on $\mathbf{f}(\mathbf{x})$ from previous evaluations and uses an acquisition function based on these models to
+select promising designs to evaluate next.
+
+In many scientific applications, the objectives have the composite form
+\begin{equation}
+f_i(\mathbf{x})=g_i\!\left(\mathbf{h}_i(\mathbf{x})\right),
+\qquad i=1,\ldots,N,
+\end{equation}
+where $\mathbf{h}_i:\mathcal{X}\to\mathbb{R}^{k_i}$ is an expensive
+black-box intermediate responses and $g_i:\mathbb{R}^{k_i}\to\mathbb{R}$ is known.
+
+Color formulation, a standard testbed for Bayesian optimization in
+self-driving laboratories \cite{ginsburg2023color}, provides a simple
+example. The design variables
+$\mathbf{x}$ are dye concentrations. Under light source $i$, an experiment
+returns the intermediate color measurements
+$\mathbf{h}_i(\mathbf{x})$. The known function $g_i$ then
+compares these measurements with the target color to calculate the final color
+difference, $
+f_i(\mathbf{x})=g_i\!\left(\mathbf{h}_i(\mathbf{x})\right).$ One formulation may perform better under
+one light source, while another performs better under another source, creating competing
+objectives \cite{chaoucha2022color}. Standard MOBO models only $f_i$, discarding $\mathbf{h}_i$ and ignoring
+the known function $g_i$.
+
+Bayesian optimization of composite functions (BOCF)
+\cite{astudillo2019bayesian} instead fits GPs to the intermediate responses
+$\mathbf{h}_i$ and passes their posterior samples through $g_i$ to obtain the
+final objective distribution used by the acquisition function. Originally proposed
+for single-objective optimization, BOCF has demonstrated improved sampling efficiency, and its underlying idea
+has been extended to structured, high-dimensional outputs and more complex
+networks of functions
+\cite{maddox2021outputs,maddox2021physics,astudillo2021bayesian,buathong2024bayesian}. However, its benefits have not been
+broadly evaluated across different MOBO methods and scientific-design problems.
+
+We evaluate four MOBO methods on eight low- and high-dimensional synthetic and application-inspired problems,
+comparing a \emph{Direct} version that models the final objectives with a \emph{Composite}
+version that models the intermediate responses and uses the known functions. Results show that composite modeling helps in most cases but offers little
+benefit or underperforms in others, and we use these mixed outcomes to
+hypothesize when composition helps and propose a more systematic way for future investigations. Our study advances efforts to characterize which scientific-design problems
+benefit from composite modeling.
+\begin{figure*}[t!]
+\centering
+
+%================================================
+% Left: figure
+%================================================
+\begin{minipage}[t]{0.4\textwidth}
+    \vspace{0pt}
+    \centering
+    \includegraphics[width=\linewidth]{metric.png}
+
+    \captionof{figure}{Illustration of the evaluation metrics.}
+    \label{fig:metrics}
+\end{minipage}
+\hfill
+%================================================
+% Right: table
+%================================================
+\begin{minipage}[t]{0.5\textwidth}
+    \vspace{0pt}
+    \centering
+
+    \captionof{table}{
+        Benchmark summary. L/H denotes low/high input dimension,
+        App/Syn denotes application-inspired/synthetic, and $d/K/N$
+        are the input, intermediate, and objective dimensions. References indicate each benchmark's source or inspiration; exact
+definitions are provided in Appendix~\ref{app:benchmarks}.
+        ``Ours'' denotes a benchmark constructed in this work.
+    }
+    \label{tab:benchmark-summary}
+
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+
+    \resizebox{\linewidth}{!}{%
+    \begin{tabular}{
+        llcccl
+        @{\hspace{6pt}\vrule\hspace{6pt}}
+        llcccl
+    }
+    \toprule
+    Problem & Setting & $d$ & $K$ & $N$ & Ref. &
+    Problem & Setting & $d$ & $K$ & $N$ & Ref. \\
+    \midrule
+    Color & L-App & 6 & 6 & 2 & \cite{chaoucha2022color} &
+    DTLZ2 & L-Syn & 6 & 4 & 2 & \cite{deb2002scalable} \\
+
+    Truss & L-App & 4 & 8 & 2 & \cite{tanabe2020realworld} &
+    L--A & H-Syn & 600 & 12 & 2 & Ours \\
+
+    RGB & L-App & 6 & 6 & 3 & \cite{kim2022deep} &
+    Lake & H-App & 100 & 21 & 2 & \cite{ward2015tipping} \\
+
+    SNAr & L-App & 4 & 8 & 2 & \cite{felton2021summit} &
+    RCM40 & H-App & 34 & 29 & 2 & \cite{kumar2021benchmark} \\
+    \bottomrule
+    \end{tabular}%
+    }
+\end{minipage}
+
+\end{figure*}
+\section{MOBO Methods and Evaluation Metric}
+\label{sec:mobo-methods}
+
+In this section, we define the comparison metric and summarize the four MOBO methods considered.
+For each method, the Direct version fits GPs to the objectives $f_i$, whereas
+the Composite version fits independent GPs to the intermediate responses $\mathbf{h}_i$ and maps
+their predictions through $g_i$. Both use the same acquisition rule.
+
+\subsection{Comparison metrics}
+Let $\mathcal{P}\subset\mathbb{R}^N$ be the nondominated objective vectors and
+$\mathbf{r}\in\mathbb{R}^N$ a fixed reference point worse than every vector in
+$\mathcal{P}$. The dominated hypervolume (HV) is
+$
+\operatorname{HV}(\mathcal{P};\mathbf{r})
+=
+\lambda_N\!\left(
+\bigcup_{\mathbf{y}\in\mathcal{P}}
+\prod_{i=1}^{N}[y_i,r_i]
+\right),
+$
+where $\lambda_N$ denotes $N$-dimensional volume; larger HV indicates better
+objective tradeoffs. Using the same $\mathbf{r}$ for all methods, we report the
+relative percentage final-HV improvement of Composite over Direct (Final-HV) and the relative
+percentage gap between the areas under their mean HV curves (HV-AUC). Exact
+formulas are given in Appendix~\ref{app:metrics}. The former
+measures final performance at the end of the BO course, while the latter measures cumulative advantage
+during optimization; positive values favor Composite. Figure~\ref{fig:metrics}
+provides graphical illustrations for both metrics.
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=0.5\linewidth]{metric.png}
+%     \caption{Caption}
+%     \label{fig:placeholder}
+% \end{figure}
+\subsection{MOBO methods considered}
+\paragraph{Log Expected Hypervolume Improvement (LogEHVI)
+\cite{daulton2020differentiable,ament2023unexpected}.}
+LogEHVI selects the next design by maximizing the logarithm of its expected improvement in the current hypervolume:
+$
+\alpha_{\mathrm{LogEHVI}}(\mathbf{x})
+=
+\log\mathbb{E}\!\left[
+    \operatorname{HV}\!\left(
+        \mathcal{P}\cup\{\mathbf{f}(\mathbf{x})\};\mathbf{r}
+    \right)
+    -
+    \operatorname{HV}(\mathcal{P};\mathbf{r})
+\right],
+$ Direct and Composite implementation details are given in
+Appendix~\ref{app:logehvi}.
+\paragraph{Smooth Tchebycheff Scalarization (STCH)
+\cite{lin2024smooth,pires2026composite}.}
+STCH explores objective tradeoffs using weights $\mathbf{w}\in\mathbb{R}^N$
+and the scalarization
+$
+s_{\mu}(\mathbf{f}(\mathbf{x});\mathbf{w})
+=
+\mu\log\!\left[
+\sum_{i=1}^{N}
+\exp\!\left(
+\frac{w_i(f_i(\mathbf{x})-z_i^\ast)}{\mu}
+\right)
+\right],
+$
+where $\mathbf{z}^\ast$ is a reference vector and $\mu$ controls smoothness.
+Direct applies $s_\mu$ to objective samples from GPs fitted to $\mathbf{f}$,
+whereas Composite first maps intermediate-response samples through
+$f_i=g_i(\mathbf{h}_i)$ and then applies the same scalarization. For each
+weight, both maximize logEI acquisition function~\cite{ament2023unexpected}:
+$
+\alpha_{\mathrm{LogEI}}(\mathbf{x};\mathbf{w})
+=
+\log\mathbb{E}\!\left[
+\left(s_{\mathbf{w}}^{\mathrm{best}}
+-s_{\mu}(\mathbf{f}(\mathbf{x});\mathbf{w})\right)_{+}
+\right].
+$
+Solutions across weights approximate the Pareto front; further details are
+given in Appendix~\ref{app:stch}.
+% \paragraph{Smooth Tchebycheff Scalarization (STCH)
+% \cite{lin2024smooth,ament2023unexpected}.}
+% STCH explores different objective tradeoffs using weight vectors $\mathbf{w}\in\mathbb{R}^N$.
+% It reduces each posterior sample of the objective vector to
+% \[
+% s_{\mu}(\mathbf{f}(\mathbf{x});\mathbf{w})
+% =
+% \mu\log\!\left[
+%     \sum_{i=1}^{N}
+%     \exp\!\left(
+%         \frac{w_i(f_i(\mathbf{x})-z_i^\ast)}{\mu}
+%     \right)
+% \right],
+% \]
+% where $\mathbf{z}^\ast$ is a reference objective vector and $\mu$ controls
+% smoothness. For each weight $\mathbf{w}$, the algorithm maximizes the LogEI acquisition function: $\alpha_{\mathrm{LogEI}}(\mathbf{x};\mathbf{w})
+% =
+% \log\mathbb{E}\!\left[
+%     \left(
+%         s_{\mathbf{w}}^{\mathrm{best}}
+%         -
+%         s_{\mu}(\mathbf{f}(\mathbf{x});\mathbf{w})
+%     \right)_{+}
+% \right]$ to select the next design.
+% The designs obtained across the weight vectors are combined to approximate the
+% Pareto front. Weight construction and other details of this method are given
+% in Appendix~\ref{app:stch}.
+
+\paragraph{Spherical-linear STCH (Sp-STCH)~\cite{doumont2026linear}.}
+In a high-dimensional input space, evaluated designs are often far apart,
+increasing GP uncertainty and acquisition values near the boundary. We
+therefore replace the standard GP with a spherical-linear GP, whose kernel maps
+designs onto a sphere before applying a linear kernel which has been shown to
+reduce boundary-seeking behavior. All other STCH steps remain unchanged:
+posterior samples from the spherical-linear GP are scalarized using $s_\mu$,
+and LogEI selects the next design for each weight vector. The kernel and hyperparameter fitting
+details for this method are provided in Appendix~\ref{app:spherical}.
+\paragraph{Multi-Objective Regional Bayesian Optimization (MORBO)~\cite{daulton2022morbo}.}
+MORBO searches high-dimensional spaces using several local trust regions. Each region fits local GP models and a batch of candidate designs is selected with Thompson sampling based on their potential hypervolume improvement. Unsuccessful regions shrink or
+restart, allowing the method to explore different parts of the design space
+while concentrating evaluations around promising designs
+(See
+Appendix~\ref{app:morbo} for more details).
+
+\section{Experiments}
+\label{sec:experiments}
+We evaluate Direct and Composite MOBO on eight deterministic benchmarks: two synthetic and six application-inspired problems spanning materials, chemical, environmental, and engineering design. They include low-dimensional
+($d=4$--$6$) and high-dimensional ($d=34$--$600$) inputs, $K=4$--$29$ intermediate outputs, and $N=2$--$3$ objectives.
+% We evaluate Direct and Composite MOBO on eight deterministic benchmarks: two
+% synthetic and six application-inspired problems with low-dimensional
+% ($d=4$--$6$) and high-dimensional ($d=34$--$600$) inputs, $K=4$--$29$
+% intermediate outputs, and $N=2$--$3$ objectives.
+Table~\ref{tab:benchmark-summary} summarizes the suite with citations. We provide a brief
+description for each problem below; more details are given in Appendices~\ref{app:benchmarks}.
+
+% \begin{table}[t]
+% \centering
+% \caption{Benchmark summary. L/H denotes low/high input dimension, App/Syn
+% denotes application-inspired/synthetic, and $d/K/N$ are the input,
+% intermediate, and objective dimensions. ``Ours'' denotes a benchmark constructed
+% in this work.}
+% \label{tab:benchmark-summary}
+% \footnotesize
+% \setlength{\tabcolsep}{3pt}
+% \begin{tabular}{
+%     llcccl
+%     @{\hspace{6pt}\vrule\hspace{6pt}}
+%     llcccl
+% }
+% \toprule
+% Problem & Setting & $d$ & $K$ & $N$ & Ref. &
+% Problem & Setting & $d$ & $K$ & $N$ & Ref. \\
+% \midrule
+% Color & L-App & 6 & 6 & 2 & \cite{chaoucha2022color} &
+
+% Truss & L-App & 4 & 8 & 2 & \cite{tanabe2020realworld} &
+
+% RGB & L-App & 6 & 6 & 3 & Ours &
+% DTLZ2 & L-Syn & 6 & 4 & 2 & \cite{deb2002scalable} \\
+
+% SNAr & L-App & 4 & 8 & 2 & \cite{felton2021summit} &
+% L--A & H-Syn & 600 & 12 & 2 & Ours \\
+
+% Lake & H-App & 100 & 21 & 2 & \cite{ward2015tipping} &
+% RCM40 & H-App & 34 & 29 & 2 & \cite{kumar2021benchmark} \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+\paragraph{Application-inspired benchmarks.}
+\textbf{Color formulation} \emph{(Color)} seeks dye concentrations that match a
+target color across illuminants by converting intermediate color coordinates
+into color-error objectives. \textbf{Four-bar truss} \emph{(Truss)} seeks bar
+areas that balance material use and stiffness by combining bar-level quantities
+into volume and displacement. \textbf{RGB-selective nanoparticle} \emph{(RGB)}
+seeks core and shell dimensions that selectively scatter different color bands
+by combining wavelength-dependent scattering intensities. \textbf{Summit SNAr}
+\emph{(SNAr)} seeks reaction conditions that provide high yield with low waste
+using simulated concentrations and flow. \textbf{Shallow-lake management} \emph{(Lake)} maps annual phosphorus releases
+to pollution peaks and utility objectives through simulated lake states.
+\textbf{RCM40} maps node voltages to power-flow objectives through node-level
+power and current values.
+
+\paragraph{Synthetic benchmarks.}
+\textbf{DTLZ2} takes inputs that produce intermediate distance and angular terms which are further combined into two
+final objectives. \textbf{Langermann--Ackley} \emph{(L-A)} projects a
+high-dimensional input onto six latent coordinates, then applies the Langermann
+and Ackley functions~\cite{jamil2013benchmark}  on these intermediates to define the two final objectives.
+
+\paragraph{Experimental setup.}
+For each comparison, Direct and Composite variants use common initial designs
+and the same acquisition rule, reference point, and evaluation budget. The
+low-dimensional experiments use 5 initial and 40 adaptive evaluations with
+LogEHVI and STCH. All high-dimensional experiments use 20 initial and 100
+adaptive evaluations with MORBO and Sp-STCH. We repeat every comparison for 10
+trials with different initial points.
+Further details including initialization, candidate optimization, and
+evaluation accounting are provided in Appendix~\ref{app:configuration}.
+
+
+
+\section{Results and Discussion}
+\label{sec:results-discussion}
+
+\begin{table}[t]
+\centering
+\caption{Relative Composite gain over Direct (\%; estimate $\pm$ paired
+delta-method SE over 10 trials) for each benchmark. HV-AUC and Final-HV measure
+cumulative and final gain, respectively. The $g_i$ column labels known mappings
+as linear (including affine), nonlinear, or both.}
+\label{tab:relative-metrics}
+\normalsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllrr@{\hspace{6pt}\vrule\hspace{6pt}}lllrr}
+\toprule
+\multicolumn{5}{c}{Low-dimensional} &
+\multicolumn{5}{c}{High-dimensional} \\
+\cmidrule(lr){1-5}\cmidrule(lr){6-10}
+Benchmark & $g_i$ structure & Method & HV-AUC & Final-HV &
+Benchmark & $g_i$ structure & Method & HV-AUC & Final-HV \\
+\midrule
+Color & Nonlinear & LogEHVI &
+$+14.74\pm2.37$ & $+13.76\pm1.64$ &
+L--A & Nonlinear & Sp-STCH &
+$+6.66\pm1.56$ & $+3.59\pm1.82$ \\
+
+ & & STCH &
+$+2.59\pm1.05$ & $+8.73\pm1.65$ &
+ & & MORBO &
+$+3.34\pm1.55$ & $+5.29\pm2.55$ \\
+\cmidrule(lr){1-5}\cmidrule(lr){6-10}
+
+DTLZ2 & Nonlinear & LogEHVI &
+$+121.27\pm27.70$ & $+38.43\pm14.74$ &
+Lake & Both & Sp-STCH &
+$+4.76\pm0.74$ & $+8.66\pm0.67$ \\
+
+ & & STCH &
+$+66.86\pm37.42$ & $+69.91\pm38.93$ &
+ & & MORBO &
+$+2.57\pm0.86$ & $+4.08\pm1.48$ \\
+\cmidrule(lr){1-5}\cmidrule(lr){6-10}
+
+Truss & Linear & LogEHVI &
+$+2.91\pm0.33$ & $+0.82\pm0.08$ &
+RCM40 & Linear & Sp-STCH &
+$-1.57\pm0.24$ & $+0.23\pm0.23$ \\
+
+ & & STCH &
+$+5.17\pm0.58$ & $+0.69\pm0.34$ &
+ & & MORBO &
+$+2.98\pm0.46$ & $+1.08\pm0.24$ \\
+\cmidrule(lr){1-5}\cmidrule(lr){6-10}
+
+RGB & Nonlinear & LogEHVI &
+$+0.18\pm0.19$ & $+0.15\pm0.19$ &
+ & & & & \\
+
+ & & STCH &
+$-0.07\pm0.32$ & $+0.27\pm0.39$ &
+ & & & & \\
+\cmidrule(lr){1-5}
+
+SNAr & Nonlinear & LogEHVI &
+$+0.50\pm0.45$ & $+0.21\pm0.20$ &
+ & & & & \\
+
+ & & STCH &
+$+1.43\pm1.09$ & $-0.36\pm0.90$ &
+ & & & & \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+
+Table~\ref{tab:relative-metrics} summarizes the 16 Direct--Composite comparisons.
+Composite modeling improves both Final-HV and HV-AUC in 13 comparisons and at
+least one metric in the remaining three. However, the gains vary substantially
+across problems and methods. We use these differences to motivate several
+hypotheses and corresponding systematic investigations.
+
+First, Composite modeling may be most beneficial when a nonlinear composition
+makes the final objectives harder for GPs to model than the intermediate
+responses. This may explain the large gains on DTLZ2, whose composition
+multiplies simple distance and angular responses, and the small gains on Truss
+and RCM40, whose compositions are linear. Lake may exhibit a similar effect
+because one of its objectives is linear. This hypothesis could be tested by
+holding the intermediate functions fixed while varying the composition from
+linear to increasingly nonlinear transformations, such as multiplication,
+squaring, and clipping.
+
+Second, the benefit may diminish when the input dimension, is large relative to
+the evaluation budget. L--A, Lake, and RCM40 have high-dimensional input spaces
+but only 120 evaluations, potentially making acquisition decisions unreliable
+even with a better surrogate. This hypothesis could be investigated by varying
+the input dimension and evaluation budget independently while keeping the
+intermediate functions and composition fixed.
+
+Third, the benefit may depend on whether the surrogate exploits known
+relationships among intermediate responses. For RGB, several intermediate
+responses are exactly determined by the others (See Appendix~\ref{app:rgb}), but our implementation models
+them using independent GPs. For SNAr, a known flow quantity is modeled as an
+uncertain output and duplicated across objectives (See Appendix~\ref{app:snar}) although it can be computed
+directly from the input and cancels from one objective. These choices may
+introduce unnecessary uncertainty and reduce the advantage of Composite
+modeling. This hypothesis could be tested by comparing independent-output
+models with models that encode known correlations, remove redundant outputs,
+and treat deterministic quantities as known.
+
+Together, these observations motivate hypotheses for systematic future study. Validating them could help characterize when Composite modeling is beneficial, providing practical criteria for assessing whether a new scientific design problem is likely to benefit from it before applying the method.
+% Table~\ref{tab:relative-metrics} summarizes the results from 16 Direct--Composite
+% comparisons. Composite modeling improves both Final-HV and HV-AUC \pbedit{metric} in 13
+% comparisons and at least one metric in the other three, providing preliminary
+% evidence that exploiting composite structure generally adds value. However, the
+% magnitude of these gains varies substantially across problems and methods.
+
+% Motivated by this variation, we examine problems with contrasting gains to
+% identify possible structural explanations. DTLZ2 shows the largest gains: its
+% intermediate responses separately represent the squared distance from the Pareto
+% set and the tradeoff direction through sine and cosine terms, whereas its final
+% objectives multiply these quantities together. This multiplication entangles two
+% distinct and relatively simple sources of variation, requiring a Direct GP to
+% learn how their interaction changes across the input space. Composite modeling
+% instead fits these terms separately before applying the known multiplication,
+% allowing each GP to model a simpler response. In contrast, Truss constructs its
+% final objectives as weighted sums of its intermediate responses.
+% Because weighted summation does not introduce interactions among the
+% intermediates, the final objectives remain relatively simple and can be modeled
+% directly by GPs. Exposing the individual contributions therefore provides little
+% additional modeling advantage, which may explain the small gains from Composite
+% modeling.
+
+% These observations motivate the broader hypothesis that Composite modeling is
+% most beneficial when the intermediate responses are easier for GPs to model than
+% the final objectives. Intermediate responses may be easier to model when they
+% are smooth, have few local extrema, or depend on few inputs, while their
+% composition may produce more complex final objectives. Our current benchmarks
+% do not isolate these properties, so these findings should be viewed as
+% preliminary. Future work could study them systematically using simple
+% intermediate functions and compositions that increase complexity, such as
+% combining responses that depend on different inputs, squaring sign-changing
+% responses, or applying clipping transformations. 
+% \pbedit{Such controlled experiments would characterize when and why composite information improves MOBO and help us identify scientific-design problems that can benefit from it.}
+
+% Such controlled experimentswould help characterize when and why composite information improves MOBO.
+% DTLZ2 and Truss provide a useful contrast. In DTLZ2,
+% $g=\sum_{j=2}^{6}(x_j-0.5)^2$ measures distance from the Pareto set and
+% $\theta=\pi x_1/2$ selects a tradeoff direction. Composite modeling fits
+% $h=(g,\cos\theta,g,\sin\theta)$ before computing
+% $f=((1+g)\cos\theta,(1+g)\sin\theta)$; Direct modeling must learn these
+% products. DTLZ2 gains were $121.27/38.43\%$ for LogEHVI and $66.86/69.91\%$
+% for STCH (HV-AUC/final HV). Truss instead represents four bar areas through four
+% volume contributions $(2a_1,\sqrt2a_2,\sqrt{a_3},a_4)$ and four signed
+% displacement contributions $(2/a_1,2\sqrt2/a_2,-2\sqrt2/a_3,2/a_4)$, then
+% sums each group with fixed coefficients. Its corresponding gains were only
+% $2.91/0.82\%$ and $5.17/0.69\%$. This contrast suggests that composition is
+% more useful when simple intermediate functions are combined nonlinearly than
+% when the final objectives are fixed sums.
+
+% The results suggest four interacting explanations. Composition should help when
+% the final calculation removes useful distinctions or couples components
+% nonlinearly, as in Lake and the DTLZ2--Truss contrast, and when the GP can
+% predict the intermediates within the evaluation budget. Smooth or
+% low-effective-dimensional components in DTLZ2 and L--A are favorable examples;
+% rapidly varying components may produce poorly estimated models. Benefit should
+% increase with the number or fraction of informative, predictable components,
+% but decrease when correlated/repeated components are fit as independent GPs,
+% consistent with the weak SNAr and RCM40 results. These data support but do not
+% isolate the hypotheses. Future work should measure held-out component error and
+% uncertainty calibration, then vary the final calculation, component smoothness,
+% informative-component count, and duplication individually while holding the
+% objective, budget, and acquisition rule fixed, first in single-objective
+% BO/BOCF and then across the four MOBO methods.
+
+\bibliographystyle{plain}
+\begin{thebibliography}{99}
+
+\bibitem{ament2023unexpected}
+S.~Ament, S.~Daulton, D.~Eriksson, M.~Balandat, and E.~Bakshy.
+Unexpected improvements to expected improvement for Bayesian optimization.
+In \emph{Advances in Neural Information Processing Systems}, 36, 2023.
+
+\bibitem{astudillo2019bayesian}
+R.~Astudillo and P.~I. Frazier.
+Bayesian optimization of composite functions.
+In \emph{Proceedings of the 36th International Conference on Machine Learning},
+PMLR 97:354--363, 2019.
+
+\bibitem{balandat2020botorch}
+M.~Balandat, B.~Karrer, D.~R. Jiang, S.~Daulton, B.~Letham, A.~G. Wilson, and E.~Bakshy.
+BoTorch: A framework for efficient Monte-Carlo Bayesian optimization.
+In \emph{Advances in Neural Information Processing Systems}, 33, 2020.
+
+\bibitem{carpenter1999lake}
+S.~R. Carpenter, D.~Ludwig, and W.~A. Brock.
+Management of eutrophication for lakes subject to potentially irreversible change.
+\emph{Ecological Applications}, 9(3):751--771, 1999.
+doi:10.1890/1051-0761(1999)009[0751:MOEFLS]2.0.CO;2.
+
+\bibitem{chaoucha2022color}
+S.~Chaoucha, A.~Moussa, and N.~Ladhari.
+Color formulation of cotton fabrics using multi-objective ant colony optimization.
+\emph{Journal of Natural Fibers}, 19(17):15459--15474, 2022.
+doi:10.1080/15440478.2022.2128145.
+
+\bibitem{daulton2020differentiable}
+S.~Daulton, M.~Balandat, and E.~Bakshy.
+Differentiable expected hypervolume improvement for parallel multi-objective
+Bayesian optimization.
+In \emph{Advances in Neural Information Processing Systems}, 33, 2020.
+
+\bibitem{daulton2022morbo}
+S.~Daulton, D.~Eriksson, M.~Balandat, and E.~Bakshy.
+Multi-objective Bayesian optimization over high-dimensional search spaces.
+In \emph{Proceedings of the 38th Conference on Uncertainty in Artificial
+Intelligence}, PMLR 180:507--517, 2022.
+
+\bibitem{deb2002scalable}
+K.~Deb, L.~Thiele, M.~Laumanns, and E.~Zitzler.
+Scalable multi-objective optimization test problems.
+In \emph{Proceedings of the 2002 Congress on Evolutionary Computation},
+pages 825--830, 2002.
+
+\bibitem{doumont2026linear}
+C.~Doumont, D.~Fan, N.~Maus, J.~R. Gardner, H.~Moss, and G.~Pleiss.
+We still don't understand high-dimensional Bayesian optimization.
+In \emph{Proceedings of the 29th International Conference on Artificial
+Intelligence and Statistics}, 2026.
+
+\bibitem{felton2021summit}
+K.~C. Felton, J.~G. Rittig, and A.~A. Lapkin.
+Summit: Benchmarking machine learning methods for reaction optimisation.
+\emph{Chemistry--Methods}, 1(2):116--122, 2021.
+doi:10.1002/cmtd.202000051.
+
+
+\bibitem{ginsburg2023color}
+T.~Ginsburg et al.
+Exploring benchmarks for self-driving labs using color matching.
+In \emph{Proceedings of the SC~'23 Workshops of the International Conference on
+High Performance Computing, Network, Storage, and Analysis}, pages 2147--2152,
+2023.
+doi:10.1145/3624062.3624615.
+
+\bibitem{gopakumar2018multiobjective}
+A.~M. Gopakumar, P.~V. Balachandran, D.~Xue, J.~E. Gubernatis, and T.~Lookman.
+Multi-objective optimization for materials discovery via adaptive design.
+\emph{Scientific Reports}, 8:3738, 2018.
+doi:10.1038/s41598-018-21936-3.
+
+\bibitem{jamil2013benchmark}
+M.~Jamil and X.-S. Yang.
+A literature survey of benchmark functions for global optimisation problems.
+\emph{International Journal of Mathematical Modelling and Numerical Optimisation},
+4(2):150--194, 2013.
+doi:10.1504/IJMMNO.2013.055204.
+
+\bibitem{knowles2006parego}
+J.~Knowles.
+ParEGO: A hybrid algorithm with on-line landscape approximation for expensive
+multiobjective optimization problems.
+\emph{IEEE Transactions on Evolutionary Computation}, 10(1):50--66, 2006.
+
+\bibitem{kubelka1931optik}
+P.~Kubelka and F.~Munk.
+Ein Beitrag zur Optik der Farbanstriche.
+\emph{Zeitschrift f\"ur Technische Physik}, 12:593--601, 1931.
+
+\bibitem{kumar2021benchmark}
+A.~Kumar, G.~Wu, M.~Z. Ali, Q.~Luo, R.~Mallipeddi, P.~N. Suganthan, and S.~Das.
+A benchmark-suite of real-world constrained multi-objective optimization
+problems and some baseline results.
+\emph{Swarm and Evolutionary Computation}, 67:100961, 2021.
+doi:10.1016/j.swevo.2021.100961.
+
+\bibitem{lin2024smooth}
+X.~Lin, X.~Zhang, Z.~Yang, F.~Liu, Z.~Wang, and Q.~Zhang.
+Smooth Tchebycheff scalarization for multi-objective optimization.
+In \emph{Proceedings of the 41st International Conference on Machine Learning},
+2024.
+\bibitem{astudillo2021bayesian}
+R. Astudillo and P. I. Frazier,
+``Bayesian optimization of function networks,''
+\emph{Advances in Neural Information Processing Systems},
+vol. 34, pp. 14463--14475, 2021.
+\bibitem{buathong2024bayesian}
+P. Buathong, J. Wan, R. Astudillo, S. Daulton, M. Balandat, and
+P. I. Frazier,
+``Bayesian optimization of function networks with partial evaluations,''
+in \emph{Proceedings of the 41st International Conference on Machine
+Learning}, vol. 235, pp. 4752--4784, PMLR, 2024.
+
+
+\bibitem{maddox2021outputs}
+W.~J. Maddox, M.~Balandat, A.~G. Wilson, and E.~Bakshy.
+Bayesian optimization with high-dimensional outputs.
+In \emph{Advances in Neural Information Processing Systems}, 34, 2021.
+
+\bibitem{maddox2021physics}
+W.~J. Maddox, Q.~Feng, and M.~Balandat.
+Optimizing high-dimensional physics simulations via composite Bayesian optimization.
+In \emph{Fourth Workshop on Machine Learning and the Physical Sciences}, 2021.
+arXiv:2111.14911.
+
+\bibitem{pires2026composite}
+T.~M. Nogueira Pires, R.~P. Cardoso Coelho, and F.~M. Andrade Pires.
+Composite Bayesian optimisation for multi-objective problems with smooth
+Tchebycheff scalarisation.
+\emph{Structural and Multidisciplinary Optimization}, 69:34, 2026.
+doi:10.1007/s00158-025-04229-y.
+
+\bibitem{rasmussen2006gaussian}
+C.~E. Rasmussen and C.~K.~I. Williams.
+\emph{Gaussian Processes for Machine Learning}.
+MIT Press, 2006.
+
+\bibitem{tanabe2020realworld}
+R.~Tanabe and H.~Ishibuchi.
+An easy-to-use real-world multi-objective optimization problem suite.
+\emph{Applied Soft Computing}, 89:106078, 2020.
+doi:10.1016/j.asoc.2020.106078.
+
+\bibitem{ward2015tipping}
+V.~L. Ward, R.~Singh, P.~M. Reed, and K.~Keller.
+Confronting tipping points: Can multi-objective evolutionary algorithms discover
+pollution control tradeoffs given environmental thresholds?
+\emph{Environmental Modelling \& Software}, 73:27--43, 2015.
+doi:10.1016/j.envsoft.2015.07.020.
+
+\bibitem{wyman2013simple}
+C.~Wyman, P.-P. Sloan, and P.~Shirley.
+Simple analytic approximations to the CIE XYZ color matching functions.
+\emph{Journal of Computer Graphics Techniques}, 2(2):1--11, 2013.
+
+\bibitem{kim2022deep}
+S.~Kim, P.~Y. Lu, C.~Loh, J.~Smith, J.~Snoek, and M.~Solja\v{c}i\'c.
+Deep learning for Bayesian optimization of scientific problems with
+high-dimensional structure.
+\emph{Transactions on Machine Learning Research}, 2022.
+
+\end{thebibliography}
+\newpage
+\appendix
+{\Large\textbf{Appendix}}
+\section{Detailed method descriptions}
+\label{app:implementation}
+
+\subsection{Metric calculation}
+\label{app:metrics}
+
+Let $\mathrm{HV}^{v,s}_t$ denote the dominated hypervolume after $t$ total evaluations
+for variant $v\in\{\mathrm{Direct},\mathrm{Composite}\}$ in trial $s$, and let
+$\overline{\mathrm{HV}}^v_t=S^{-1}\sum_{s=1}^{S}\mathrm{HV}^{v,s}_t$ be the mean across paired
+trials. If $n_0$ is the initial-design size and $T$ is the total budget, we
+compute the adaptive-phase area by the trapezoidal rule,
+\begin{equation}
+ A^v=\sum_{t=n_0}^{T-1}\frac{\overline{\mathrm{HV}}^v_t+
+ \overline{\mathrm{HV}}^v_{t+1}}{2}.
+\end{equation}
+The two percentages reported in Table~\ref{tab:relative-metrics} are
+\begin{equation}
+\mathrm{HV\text{-}AUC}
+=100\frac{A^{\mathrm{Composite}}-A^{\mathrm{Direct}}}
+{A^{\mathrm{Direct}}},
+\qquad
+\mathrm{Final\text{-}HV}
+=100\frac{\overline{\mathrm{HV}}^{\mathrm{Composite}}_T-
+\overline{\mathrm{HV}}^{\mathrm{Direct}}_T}
+{\overline{\mathrm{HV}}^{\mathrm{Direct}}_T}.
+\label{eq:reported-gains}
+\end{equation}
+Thus both metrics are relative to the matched Direct result, and positive values
+favor Composite. Averaging the HV curves before integration gives every trial
+equal weight and preserves the paired evaluation axis.
+
+
+
+\subsection{Details on LogEHVI method~\cite{daulton2020differentiable,ament2023unexpected}}
+\label{app:logehvi}
+
+Because all benchmarks are minimized, the Direct LogEHVI variant fits standardized independent
+GPs to $-f_i(\mathbf{x})$. At each iteration it constructs the nondominated partition
+from all observed objectives and maximizes sequential qLogEHVI ($q=1$) using
+the fixed, sign-reversed reference point. The Composite LogEHVI variant instead fits one GP to
+each retained scalar entry of the intermediate responses $\mathbf{h}_i(\mathbf{x})$;
+its Monte Carlo objective maps every joint posterior sample
+$\widetilde{\mathbf{h}}_i$ through $-g_i(\widetilde{\mathbf{h}}_i)$,
+$i=1,\ldots,N$, before calculating hypervolume improvement. Acquisition optimization uses box bounds, 128 raw candidates,
+8 multistart restarts, and at most 200 local iterations. If a nonlinear
+composition produces non-finite gradients, the implementation selects the best
+finite value from a fresh Sobol candidate set.
+
+\subsection{Details on Smooth Tchebycheff scalarization method~\cite{lin2024smooth,pires2026composite}}
+\label{app:stch}
+Smooth Tchebycheff scalarization combines the $N$ objectives into the
+single scalar objective $s_\mu(\mathbf{f}(\mathbf{x});\mathbf{w})$, where
+$\mathbf{w}$ specifies the tradeoff among the objectives.
+All STCH variants use temperature $\mu=0.05$ and five fixed weights. For two
+objectives, $w_1$ is equally spaced from $0.05$ to $0.95$ and $w_2=1-w_1$; for
+more objectives, deterministic normalized exponential draws cover the simplex.
+The five scalarizations with different weights share one Sobol initial design,
+evaluated only once, and then evolve independently. The Direct STCH variant
+applies the negative of the main-text scalarization,
+$-s_\mu(\widetilde{\mathbf{f}};\mathbf{w})$, to each objective posterior sample
+$\widetilde{\mathbf{f}}$. The Composite STCH variant first constructs
+$\widetilde{\mathbf{f}}=
+\bigl(g_i(\widetilde{\mathbf{h}}_i)\bigr)_{i=1}^{N}$ and then applies the same
+$-s_\mu(\widetilde{\mathbf{f}};\mathbf{w})$. Both variants maximize qLogEI ($q=1$)~\cite{ament2023unexpected}
+relative to the best scalarized value observed for that weight vector.
+Low-dimensional branches receive eight adaptive evaluations each, while the
+high-dimensional STCH branches receive twenty. For reporting only, their points
+are interleaved in round-robin order so the HV trace does not depend on an
+arbitrary ordering of the five weights.
+
+\subsection{Details on Spherical-linear surrogate method~\cite{doumont2026linear}}
+\label{app:spherical}
+
+Sp-STCH retains the STCH weights, independent branches, composition, and qLogEI
+steps above, but replaces every standard output GP with the following
+spherical-linear model. For each output, the implementation centers $\mathbf{x}$ at $(1/2,\ldots,1/2)$, divides
+coordinates by learned ARD scales, and applies a learned global radial scale
+before constructing
+\begin{equation}
+  P(\mathbf{u})=\left[\sqrt{b_0},\;\sqrt{b_1}\frac{\mathbf{u}}{\lVert \mathbf{u}\rVert_2}\right],
+  \qquad
+  k(\mathbf{u},\mathbf{u}')=P(\mathbf{u})^\top P(\mathbf{u}'),
+  \label{eq:spherical}
+\end{equation}
+with the zero-radius direction defined as zero.  A softmax constrains
+$b_0+b_1=1$ and $b_0,b_1>0$.  The GP has a constant mean, a learned Gaussian
+likelihood with a log-normal noise prior, and standardized outputs, following the original spherical-linear
+implementation \cite{doumont2026linear}.
+
+\subsection{Details on MORBO method~\cite{daulton2022morbo}}
+\label{app:morbo}
+
+
+The Direct MORBO variant fits local GPs to final objectives, whereas the Composite MORBO variant fits local GPs
+to the retained scalar entries of $\mathbf{h}_i(\mathbf{x})$ and maps each
+posterior sample $\widetilde{\mathbf{h}}_i$ through $g_i$ before scoring candidate
+hypervolume improvement. Both variants begin
+at the same points and use the same region state, shared past observations, and batch size.
+There are five trust regions, each initialized with side length $0.8$, minimum
+$0.01$, and maximum $1.6$.  Candidate pools contain 512 raw points.  Each local
+output GP uses a Mat\'ern-$5/2$ ARD kernel with length scales constrained to
+$[0.05,4]$, output scale, and a Gaussian likelihood with a Gamma noise prior. Candidates are then selected via lower-tail winsorization and coordinated Thompson Sampling/LogEHVI.
+
+
+\section{Benchmark definitions}
+\label{app:benchmarks}
+
+This section specifies the exact deterministic oracle used in the experiments.
+All design vectors $\mathbf{x}$ below are normalized to $[0,1]^d$, and all
+final objectives are minimized. Here $d$ is the input dimension, $K$ is the
+number of scalar intermediate responses retained by the implementation, and $N$ is the number of final objectives.
+
+\subsection{Multi-illuminant color formulation: $d=6$, $K=6$, $N=2$}
+
+This analytical simulator represents six hypothetical dye loadings in an
+opaque textile coating.  It is motivated by multi-objective color formulation
+under multiple illuminants \cite{chaoucha2022color}, but is not a measured
+dataset and does not reproduce that paper's objective equations.  Wavelengths
+are $\lambda\in\{400,410,\ldots,700\}$ nm. Define the Gaussian spectral bump of center $\mu$ and width $\sigma$
+\begin{equation}
+ B(\lambda;\mu,\sigma)=
+ \exp\!\left[-\tfrac12\left(\frac{\lambda-\mu}{\sigma}\right)^2\right].
+\end{equation}
+The substrate absorption-to-scattering ratio is
+$q_0(\lambda)=0.012+0.008B(\lambda;430,75)$. The six fixed dye
+increments are
+\begin{equation}
+\begin{aligned}
+q_1(\lambda) &= 1.75B(\lambda;610,34)+0.22B(\lambda;445,52),\\
+q_2(\lambda) &= 1.55B(\lambda;535,31)+0.18B(\lambda;650,42),\\
+q_3(\lambda) &= 1.65B(\lambda;448,28)+0.16B(\lambda;585,65),\\
+q_4(\lambda) &= 1.20B(\lambda;495,48)+0.38B(\lambda;632,27),\\
+q_5(\lambda) &= 1.35B(\lambda;575,41)+0.24B(\lambda;420,24),\\
+q_6(\lambda) &= 0.55+0.22B(\lambda;510,115).
+\end{aligned}
+\end{equation}
+For design $\mathbf{x}$, the dye concentrations and total
+absorption-to-scattering ratio are
+\begin{equation}
+c_m(\mathbf{x})=0.85x_m,\qquad
+q(\lambda;\mathbf{x})
+=
+q_0(\lambda)+\sum_{m=1}^{6}c_m(\mathbf{x})q_m(\lambda).
+\end{equation}
+The opaque Kubelka--Munk inverse \cite{kubelka1931optik} gives
+\begin{equation}
+R(\lambda;\mathbf{x})
+=
+1+q(\lambda;\mathbf{x})
+-\sqrt{q(\lambda;\mathbf{x})^2+2q(\lambda;\mathbf{x})}.
+\label{eq:km}
+\end{equation}
+
+Let
+$\overline{\mathbf{c}}(\lambda)
+=(\bar{x}(\lambda),\bar{y}(\lambda),\bar{z}(\lambda))$
+denote the analytic CIE 1931 color-matching functions of Wyman et al.\
+\cite{wyman2013simple}, and write
+$\Lambda_c=\{400,410,\ldots,700\}$ nm. For
+$\lambda_{\mathrm m}=10^{-9}\lambda$ meters, define the normalized blackbody
+spectrum
+\begin{equation}
+\widetilde I_T(\lambda)
+=
+\frac{1}{
+\lambda_{\mathrm m}^{5}
+\left[
+\exp\!\left(\frac{c_2}{\lambda_{\mathrm m}T}\right)-1
+\right]},
+\qquad
+I_T(\lambda)
+=
+\frac{\widetilde I_T(\lambda)}
+{\max_{\lambda'\in\Lambda_c}\widetilde I_T(\lambda')},
+\end{equation}
+where $c_2=1.438776877\times10^{-2}\ {\rm m\,K}$. For illuminant
+$j\in\{D,A\}$, with $T_D=6504$ K and $T_A=2856$ K, define
+\begin{equation}
+\kappa_j
+=
+\left[
+\sum_{\lambda\in\Lambda_c}
+I_{T_j}(\lambda)\bar{y}(\lambda)
+\right]^{-1}.
+\end{equation}
+The tristimulus coordinates and perfect-reflector white point are
+\begin{align}
+\bigl(X_j(\mathbf{x}),Y_j(\mathbf{x}),Z_j(\mathbf{x})\bigr)
+&=
+\kappa_j
+\sum_{\lambda\in\Lambda_c}
+R(\lambda;\mathbf{x})I_{T_j}(\lambda)
+\overline{\mathbf{c}}(\lambda),\\
+\bigl(X_{n,j},Y_{n,j},Z_{n,j}\bigr)
+&=
+\kappa_j
+\sum_{\lambda\in\Lambda_c}
+I_{T_j}(\lambda)\overline{\mathbf{c}}(\lambda).
+\end{align}
+The corresponding CIE Lab coordinates are
+\begin{align}
+L_j^*(\mathbf{x})
+&=
+116\phi\!\left(\frac{Y_j(\mathbf{x})}{Y_{n,j}}\right)-16,\\
+a_j^*(\mathbf{x})
+&=
+500\left[
+\phi\!\left(\frac{X_j(\mathbf{x})}{X_{n,j}}\right)
+-\phi\!\left(\frac{Y_j(\mathbf{x})}{Y_{n,j}}\right)
+\right],\\
+b_j^*(\mathbf{x})
+&=
+200\left[
+\phi\!\left(\frac{Y_j(\mathbf{x})}{Y_{n,j}}\right)
+-\phi\!\left(\frac{Z_j(\mathbf{x})}{Z_{n,j}}\right)
+\right],
+\end{align}
+where $\delta=6/29$ and
+\begin{equation}
+\phi(t)=
+\begin{cases}
+t^{1/3}, & t>\delta^3,\\
+t/(3\delta^2)+4/29, & t\leq\delta^3.
+\end{cases}
+\end{equation} 
+The objective-specific intermediate responses are
+\begin{equation}
+\begin{aligned}
+\mathbf{h}_1(\mathbf{x})
+&=
+\bigl(
+L_D^*(\mathbf{x}),
+a_D^*(\mathbf{x}),
+b_D^*(\mathbf{x})
+\bigr),\\
+\mathbf{h}_2(\mathbf{x})
+&=
+\bigl(
+L_D^*(\mathbf{x}),
+a_D^*(\mathbf{x}),
+b_D^*(\mathbf{x}),
+L_A^*(\mathbf{x}),
+a_A^*(\mathbf{x}),
+b_A^*(\mathbf{x})
+\bigr).
+\end{aligned}
+\end{equation}
+These contain six distinct retained scalar responses because the daylight
+coordinates are shared.
+
+The unattainable target pigment has
+\begin{equation}
+q_\star(\lambda)
+=
+q_0(\lambda)
++0.92B(\lambda;482,19)
++0.74B(\lambda;622,25)
++0.18B(\lambda;550,72).
+\end{equation}
+The target ratio $q_\star(\lambda)$ is converted to reflectance using
+Eq.~\eqref{eq:km}, then to illuminant-specific XYZ and CIE Lab coordinates
+using the equations above. The resulting target vectors are
+$\mathbf{t}_j=(L_{\star,j}^*,a_{\star,j}^*,b_{\star,j}^*)$ for
+$j\in\{D,A\}$.
+For a generic argument $\mathbf{y}$, define
+\begin{equation}
+  g_1(\mathbf{y})=\frac{\lVert \mathbf{y}_{1:3}-\mathbf{t}_D\rVert_2}{60},
+  \qquad
+  g_2(\mathbf{y})=
+  \frac{\lVert(\mathbf{y}_{4:6}-\mathbf{t}_A)
+  -(\mathbf{y}_{1:3}-\mathbf{t}_D)\rVert_2}{18}.
+  \label{eq:color-objectives}
+\end{equation}
+The objectives are $f_i(\mathbf{x})=g_i(\mathbf{h}_i(\mathbf{x}))$.
+Thus $f_1$ is daylight color error and $f_2$ is a metameric-mismatch proxy: it
+penalizes how the sample-minus-target Lab error changes between illuminants.
+The nonlinear norms erase the direction of the six-dimensional color errors.
+The hypervolume reference is $(1.05,1.05)$.
+
+\subsection{DTLZ2: $d=6$, $K=4$, $N=2$}
+
+The synthetic two-objective DTLZ2 problem \cite{deb2002scalable} is
+\begin{equation}
+ q(\mathbf{x})=\sum_{j=2}^{6}(x_j-0.5)^2,\qquad
+ \theta(\mathbf{x})=\frac{\pi x_1}{2},
+\end{equation}
+\begin{equation}
+ \mathbf{h}_1(\mathbf{x})=\big(q(\mathbf{x}),\cos\theta(\mathbf{x})\big),\qquad
+ \mathbf{h}_2(\mathbf{x})=\big(q(\mathbf{x}),\sin\theta(\mathbf{x})\big),
+ \label{eq:dtlz-intermediates}
+\end{equation}
+\begin{equation}
+ g_1(\mathbf{y})=(1+y_1)y_2,\qquad
+ g_2(\mathbf{y})=(1+y_1)y_2,\qquad
+ f_i(\mathbf{x})=g_i(\mathbf{h}_i(\mathbf{x})).
+ \label{eq:dtlz}
+\end{equation}
+The repeated $q$ deliberately gives each objective an independently modeled
+component group, avoiding implicit multi-task transfer.  The Pareto set has
+$x_j=0.5$ for $j=2,\ldots,6$ and the front satisfies
+$f_1^2+f_2^2=1$, $f_1,f_2\ge0$.  For reference point $(1.1,1.1)$ the exact
+maximum hypervolume is $1.1^2-\pi/4$.
+
+\subsection{Four-bar truss RE21: $d=4$, $K=8$, $N=2$}
+
+Four bars are joined into a frame carrying a load at one joint, and the design chooses how thick each bar is. Thicker bars sag less but use more material, giving the problem a tradeoff. This problem follows the RE21 formulation in the real-world multi-objective suite \cite{tanabe2020realworld}.  The four
+cross-sectional areas are
+\begin{equation}
+ \mathbf{a}(\mathbf{x})=\mathbf{a}^{\min}+\mathbf{x}\odot
+ (\mathbf{a}^{\max}-\mathbf{a}^{\min}),\quad
+ \mathbf{a}^{\min}=(1,\sqrt2,\sqrt2,1),\quad
+ \mathbf{a}^{\max}=(3,3,3,3)
+\end{equation}
+in cm$^2$, where each entry of $\mathbf{x}$ sets that bar's area as a fraction of the way between its minimum and maximum. The lower bounds are the thinnest each bar can be without exceeding the material's stress limit
+of $10$ kN/cm$^2$ under the load $F=10$ kN, so every design in the box is
+already safe. Each bar is $L=200$ cm long and the material's stiffness (elastic modulus) is $E=2\times10^5$ kN/cm$^2$. The intermediate responses are
+\begin{equation}
+\begin{aligned}
+\mathbf{h}_1(\mathbf{x})
+&=
+\left(
+2a_1(\mathbf{x}),
+\sqrt{2}\,a_2(\mathbf{x}),
+\sqrt{a_3(\mathbf{x})},
+a_4(\mathbf{x})
+\right),\\
+\mathbf{h}_2(\mathbf{x})
+&=
+\left(
+\frac{2}{a_1(\mathbf{x})},
+\frac{2\sqrt{2}}{a_2(\mathbf{x})},
+-\frac{2\sqrt{2}}{a_3(\mathbf{x})},
+\frac{2}{a_4(\mathbf{x})}
+\right).
+\end{aligned}
+\end{equation}
+Each entry corresponds to a bar's contribution to total material in $\mathbf{h}_1$, and to the sag at the loaded joint in $\mathbf{h}_2$. Raw volume and loaded-joint displacement are
+\begin{equation}
+ V(\mathbf{y})=L\sum_{j=1}^4y_j,
+ \qquad
+ D(\mathbf{y})=\frac{FL}{E}\sum_{j=1}^4y_j.
+\end{equation}
+They are affinely normalized using exact extrema over the box:
+\begin{align}
+V_{\min}&=1237.8414,& V_{\max}&=2994.9383,\\
+D_{\min}&=0.00276142,& D_{\max}&=0.05057191,\\
+g_1(\mathbf{y})&=\frac{V(\mathbf{y})-V_{\min}}{V_{\max}-V_{\min}},&
+g_2(\mathbf{y})&=\frac{D(\mathbf{y})-D_{\min}}{D_{\max}-D_{\min}}.
+\end{align}
+The final objectives are $f_i(\mathbf{x})=g_i(\mathbf{h}_i(\mathbf{x}))$.
+The reference is $(1.05,1.05)$.  Unlike the color and DTLZ2 reductions, the
+outer map is essentially a signed sum plus affine scaling; this explains why
+the two objective GPs already capture most useful regularity, and composite modeling exposes nothing new.
+
+\subsection{Latent Langermann--Ackley: $d=600$, $K=12$, $N=2$}
+
+Let $A\in\R^{6\times600}$ have fixed orthonormal rows generated once with seed
+18,271, and define the dense latent vector
+\begin{equation}
+ \mathbf{z}(\mathbf{x})=8A(\mathbf{x}-\tfrac12\mathbf1).
+\end{equation}
+The intermediate responses are objective-specific copies,
+$\mathbf{h}_1(\mathbf{x})=\mathbf{h}_2(\mathbf{x})=\mathbf{z}(\mathbf{x})\in\R^6$.
+Thus the implementation retains $K=12$ scalar responses, which prevents its independent GP implementation from
+sharing the six latent observations across objectives.  For centers
+\begin{equation}
+C=\begin{bmatrix}
+1.6&-0.9&0.7&1.2&-1.4&0.5\\
+-1.3&1.5&-0.8&0.6&1.0&-1.1\\
+0.8&1.1&1.4&-1.5&-0.5&0.9\\
+-0.7&-1.6&1.0&1.4&0.8&-0.6\\
+1.2&0.6&-1.5&-0.9&1.3&1.0
+\end{bmatrix},\quad \mathbf{c}=(1,2,5,2,3),
+\end{equation}
+define $r_\ell(\mathbf{y})=\lVert \mathbf{y}-C_\ell\rVert_2^2$ and
+$C_\Sigma=\sum_{\ell=1}^{5}c_\ell=13$. The two known mappings are
+\begin{align}
+g_1(\mathbf{y})&=\frac{C_\Sigma-
+ \sum_{\ell=1}^{5}c_\ell\exp[-r_\ell(\mathbf{y})/\pi]
+ \cos[\pi r_\ell(\mathbf{y})]}{2C_\Sigma},
+ \label{eq:langermann}\\
+g_2(\mathbf{y})&=\frac{-20\exp[-0.2\sqrt{\frac16\sum_j y_j^2}]
+ -\exp[\frac16\sum_j\cos(2\pi y_j)]+20+e}{20+e-e^{-1}}.
+ \label{eq:ackley}
+\end{align}
+The objectives are $f_i(\mathbf{x})=g_i(\mathbf{h}_i(\mathbf{x}))$.
+$f_1$ is a bounded Langermann-style landscape and $f_2$ is normalized Ackley.
+Their optima conflict: Ackley is minimized at $\mathbf{z}=\mathbf{0}$, whereas the Langermann
+centers are displaced.  The reference point is $(1.1,1.1)$. 
+
+\subsection{Shallow-lake management: $d=100$, $K=21$, $N=2$}
+A town releases phosphorus into a nearby lake each year for 100 years. Releasing more is economically useful, but phosphorus builds up in the lake, and past a threshold the lake flips into a polluted state that is very hard to reverse. The design chooses the 100 yearly release amounts.
+Each $x_t$ in $\mathbf{x}$ controls annual phosphorus release
+$u_t=0.1x_t$ over 100 years.  The lake is simulated under 100 fixed
+common-random-number inflow scenarios ($s$). For scenario $s$, writing $P_t^{(s)}$ for the phosphorus in
+the lake water at year $t$, we have  $P_0^{(s)}=0$ and
+for $t=1,\ldots,99$,
+\begin{equation}
+P_t^{(s)}=0.58P_{t-1}^{(s)}+
+\frac{(P_{t-1}^{(s)})^2}{1+(P_{t-1}^{(s)})^2}
++u_{t-1}+\xi_{t-1}^{(s)},
+\label{eq:lake-dynamics}
+\end{equation}
+where
+$\xi_t^{(s)}\sim\operatorname{LogNormal}(-3.52,0.105^2)$ was drawn once with
+seed 20,240,820. The first term is the carryover of phosphorus from last year, the third term is the amount the town chose to release last year, and the fourth is uncontrolled inflow from nature. The second term accounts for phosphorus that settled into the lake bed and later returns to the water. Below a critical level the lake clears itself faster than this recycling refills it; above that level it does not, and pollution keeps rising even if releases stop. That threshold in the lake's phosphorus level is the tipping point. Fixing scenarios makes the oracle deterministic while
+retaining scenario-averaged variability in the physical response. Let
+$\bar P_t=100^{-1}\sum_sP_t^{(s)}$. The first intermediate response contains
+20 five-year block peaks,
+\begin{equation}
+ h_{1,b}(\mathbf{x})=\frac1{2.4}
+ \max_{t=5(b-1),\ldots,5b-1}\bar P_t,
+\quad b=1,\ldots,20.
+\end{equation}
+The second intermediate response is normalized discounted utility,
+\begin{equation}
+ h_{2,1}(\mathbf{x})=\frac{\sum_{t=0}^{99}0.98^tu_t}
+ {0.1\sum_{t=0}^{99}0.98^t}.
+\end{equation}
+Thus $\mathbf{h}_1(\mathbf{x})=(h_{1,1},\ldots,h_{1,20})$ and
+$\mathbf{h}_2(\mathbf{x})=(h_{2,1})$. The known mappings, minimized
+objectives, and reference point are
+\begin{equation}
+ g_1(\mathbf{y})=\max_{b=1,\ldots,20}y_b,\qquad
+ g_2(\mathbf{y})=1-y_1,\qquad
+ f_i(\mathbf{x})=g_i(\mathbf{h}_i(\mathbf{x})),\qquad
+ \mathbf{r}=(1.05,1.05).
+ \label{eq:lake-objectives}
+\end{equation}
+This is a deterministic two-objective slice of the shallow-lake dynamics of
+Carpenter et al.\ \cite{carpenter1999lake} as used in multi-objective robustness
+studies \cite{ward2015tipping}; it is not the original four-objective stochastic
+benchmark.  The last decision $u_{99}$ contributes to utility but, following
+the implemented indexing, not to the 100 recorded lake states.  The composite
+representation retains which five-year period controls water quality before
+the outer maximum discards that information.
+
+\subsection{RGB-selective multilayer nanoparticle: $d=6$, $K=6$, $N=3$}
+\label{app:rgb}
+
+Light partially reflects at every boundary between two different
+materials, so a particle whose layers alternate between two materials produces
+several reflections that interfere, reinforcing at some wavelengths and
+canceling at others.  Choosing the layer thicknesses therefore chooses which
+colors the particle scatters, and the goal is a particle that scatters one
+target color band and little else. This electromagnetic design problem chooses a core radius and five concentric
+shell thicknesses. For normalized $\mathbf{x}\in[0,1]^6$, the implemented dimensions are
+$t_j(\mathbf{x})=30+40x_j$ nm. The layers alternate between silica, with
+relative permittivity $2.04$, and a wavelength-dependent titanium-dioxide
+model. For wavelength $\lambda$ measured in nanometers,
+\begin{equation}
+\epsilon_{\mathrm{TiO_2}}(\lambda)
+=
+5.913+\frac{0.2441}{10^{-6}\lambda^2-0.0803}.
+\end{equation}
+This formula returns the relative permittivity of titanium dioxide at
+wavelength $\lambda$, which increases toward the blue end of the spectrum. The surrounding medium has relative permittivity $1.77$. The simulator evaluates
+the concentric-sphere Mie calculation for orders 1--12 and both polarizations on
+the discrete wavelength grid
+\begin{equation}
+\Lambda_s=\{350+2m:m=0,\ldots,200\}\ {\rm nm}.
+\end{equation}
+Mie theory gives the exact scattering from a layered sphere as an
+infinite series, which the implementation truncates at twelve orders. Given
+the layer thicknesses $t_j(\mathbf{x})$, the layer and medium permittivities,
+and the wavelength grid $\Lambda_s$, the simulator returns a scattering value
+at each wavelength. The design enters through the layer radii
+$r_j(\mathbf{x})=\sum_{k\leq j}t_k(\mathbf{x})$, which determine the interference conditions at each
+interface. The resulting scattering spectrum
+$S\!\left(\lambda;\mathbf{r}(\mathbf{x}),\boldsymbol{\epsilon}(\lambda)\right)$
+therefore depends on the design through the interface radii
+$\mathbf{r}(\mathbf{x})=(r_1(\mathbf{x}),\ldots,r_6(\mathbf{x}))$ and on the
+material properties through
+$\boldsymbol{\epsilon}(\lambda)=(\epsilon_1(\lambda),\ldots,\epsilon_7(\lambda))$.
+It is normalized by the particle cross-sectional area
+$\pi r_6(\mathbf{x})^2$.
+For brevity, we denote this spectrum by $S(\lambda;\mathbf{x})$ below.
+For target bands $B_1=[400,500)$, $B_2=[500,600)$, and
+$B_3=[600,700)$ nm, the implemented in-band and out-of-band responses are the
+discrete sums
+\begin{equation}
+I_b(\mathbf{x})
+=
+\sum_{\lambda\in\Lambda_s\cap B_b}
+S(\lambda;\mathbf{x}),
+\qquad
+O_b(\mathbf{x})
+=
+\sum_{\lambda\in\Lambda_s\setminus B_b}
+S(\lambda;\mathbf{x}).
+\end{equation}
+Here $I_b$ is the scattering that lands inside the target band and
+$O_b$ is everything else, so the objective below is the fraction of the
+particle's scattering that misses the target band, and smaller values mean a
+more color-selective particle. The intermediate response, known mapping, and minimized objective for band $b$ are
+\begin{equation}
+ \mathbf{h}_b(\mathbf{x})=\big(I_b(\mathbf{x}),O_b(\mathbf{x})\big),\qquad
+ g_b(\mathbf{y})=\frac{y_2}{y_1+y_2},\qquad
+ f_b(\mathbf{x})=g_b(\mathbf{h}_b(\mathbf{x})),\quad b=1,2,3.
+ \label{eq:nanoparticle}
+\end{equation}
+The particle parameterization and scattering simulator follow Kim
+et al.~\cite{kim2022deep}; the three RGB-selectivity objectives are constructed
+in this work. When $g_b$ is applied to GP posterior samples, the implementation
+clamps both components to be nonnegative and floors their sum at $10^{-12}$.
+Each objective therefore owns a disjoint component pair.  The ratio is
+nonlinear and scale-invariant, but retaining the three $\mathbf{h}_b$ doubles the independent output
+models from three to six without exposing a component shared across objectives.
+The reference point is $(2.5,2.5,2.5)$.
+
+\subsection{Summit SNAr reaction: $d=4$, $K=8$, $N=2$}
+\label{app:snar}
+This case implements the mechanistic reaction benchmark distributed with
+Summit~\cite{felton2021summit}. The \emph{starting material} is a molecule carrying two
+replaceable fluorine atoms, and the reagent pyrrolidine displaces one of them.
+Because either fluorine can be replaced, the reaction yields the desired
+\emph{product}, a \emph{variant} in which the substitution occurred at the other
+position, and---if a second pyrrolidine reacts---a \emph{byproduct} with both
+fluorines replaced.
+
+Four normalized decisions set how long the mixture stays in the reactor,
+$\tau \in [0.5, 2.0]$ min; how much pyrrolidine is supplied per unit of starting
+material, $e \in [1,5]$ moles per mole; the concentration of starting material
+entering the reactor, $c_{\mathrm{in}} \in [0.1, 0.5]$ mol\,L$^{-1}$; and the
+temperature, $T \in [30, 120]\,^\circ$C.
+
+The state $C = (C_0, \dots, C_4)$ holds the molar concentrations of starting
+material, pyrrolidine, product, variant, and byproduct, with molar masses
+$M = (159.09, 71.12, 210.21, 210.21, 261.33)$ g\,mol$^{-1}$. From
+$C(0) = (c_{\mathrm{in}}, e\,c_{\mathrm{in}}, 0, 0, 0)$, a fixed $256$-step RK4
+solve integrates the five-species plug-flow model (a tube reactor without
+back-mixing) over the residence time.
+The four rate constants follow the Arrhenius law,
+$k_j = 0.6\,k_j^{\mathrm{ref}} \exp[-E_j R^{-1}(T_{\mathrm{K}}^{-1} -
+T_{\mathrm{ref}}^{-1})]$, with activation energy $E_j$ in kJ\,mol$^{-1}$, gas
+constant $R = 8.314 \times 10^{-3}$ kJ\,mol$^{-1}$K$^{-1}$,
+$T_{\mathrm{K}} = T + 273.71$, and $T_{\mathrm{ref}} = 363.71$ K; the
+$(k^{\mathrm{ref}}, E)$ pairs for $a, b, c, d$ are $(57.9, 33.3)$,
+$(2.70, 35.3)$, $(0.865, 38.9)$, and $(1.63, 44.8)$. With
+%
+\begin{equation}
+  r_a = k_a C_0 C_1, \qquad r_b = k_b C_0 C_1, \qquad
+  r_c = k_c C_1 C_2, \qquad r_d = k_d C_1 C_3,
+\end{equation}
+%
+the concentration derivatives are
+%
+\begin{equation}
+\begin{aligned}
+  \dot C_0 &= -r_a - r_b, &\qquad \dot C_1 &= -r_a - r_b - r_c - r_d, \\
+  \dot C_2 &= r_a - r_c, &\qquad \dot C_3 &= r_b - r_d, \\
+  \dot C_4 &= r_c + r_d. &&
+\end{aligned}
+\end{equation}
+%
+Let $F(\mathbf{x})=5/\tau(\mathbf{x})$ mL\,min$^{-1}$ be the flow through
+the $5$ mL reactor, and let $\mathbf{C}^{\mathrm{out}}(\mathbf{x})$ denote
+the outlet concentrations produced by the RK4 integration. The retained
+intermediate responses are
+\begin{equation}
+ \mathbf{h}_1(\mathbf{x})
+ =
+ \bigl(C^{\mathrm{out}}_2(\mathbf{x}),F(\mathbf{x})\bigr),
+ \qquad
+ \mathbf{h}_2(\mathbf{x})
+ =
+ \bigl(C^{\mathrm{out}}_0(\mathbf{x}),\ldots,
+ C^{\mathrm{out}}_4(\mathbf{x}),F(\mathbf{x})\bigr).
+\end{equation}
+Thus product concentration and flow occur in both intermediate groups and are
+modeled twice. For $\mathbf{y}=(y_1,y_2)\in\mathbb{R}^2$, the first known
+mapping is one minus normalized \emph{space-time yield},
+\begin{equation}
+ g_1(\mathbf{y})
+ =
+ 1-\operatorname{clip}\!\left(
+ \frac{12M_2y_1y_2}{13000},0,1
+ \right).
+\end{equation}
+For $\mathbf{y}=(y_1,\ldots,y_6)\in\mathbb{R}^6$, define
+\begin{equation}
+ W(\mathbf{y})
+ =
+ M_0y_1+M_1y_2+M_3y_4+M_4y_5,
+\end{equation}
+where $W$ is the outlet waste-mass concentration. The E-factor is
+\begin{equation}
+ E(\mathbf{y})
+ =
+ \frac{0.789y_6+10^{-3}y_6W(\mathbf{y})}
+ {10^{-3}M_2y_3y_6},
+ \qquad
+ g_2(\mathbf{y})=\frac{\min\{E(\mathbf{y}),1000\}}{500}.
+\end{equation}
+The final objectives are
+$f_i(\mathbf{x})=g_i(\mathbf{h}_i(\mathbf{x}))$.
+The implementation clamps modeled concentrations to nonnegative values,
+floors modeled flow at $10^{-8}$, and floors the E-factor denominator at
+$10^{-12}$ before applying these mappings.
+
+The composition is nonlinear and mechanistic but offers the surrogate little:
+both outer maps are smooth over the attained states, product concentration and
+flow are modeled twice, and flow does not affect $f_2$ at all. The reference
+point is $(2.5, 2.5)$.
+
+\subsection{RCM40 power flow: $d=34$, $K=29$, $N=2$}
+
+RCM40 is the two-objective optimal-power-flow problem from the real-world constrained multi-objective suite \cite{kumar2021benchmark}. It involves setting the voltages on an electrical grid so that both wasted power and reactive loading are minimized. We only use the implemented hypercube constraints and not the original inequality constraints.
+
+The grid is the standard IEEE-14 test network; its 14 nodes are called
+\emph{buses}. The optimizer receives $\mathbf{x}\in[0,1]^{34}$. Its first 26
+coordinates are mapped affinely to $[-1,1]$ and used as the real and imaginary
+parts of the voltages at buses $2$--$14$. Bus $1$ is the \emph{slack bus} and
+is fixed at $V_1=1$. The final eight coordinates are not read by the
+implemented oracle, leaving 26 active dimensions.
+
+The admittance matrix $Y = G + \mathrm{i}B \in \mathbb{C}^{14 \times 14}$ encoding how strongly each pair of buses is electrically connected, is known in advance. The real matrices $G$ and $B$ contain the
+conductive and reactive parts of that connection. Multiplication yields the per-bus current and power vectors $I, S \in \mathbb{C}^{14}$ from the voltage vector $V \in \mathbb{C}^{14}$:
+%
+\begin{equation}
+  I = YV,
+  \qquad
+  S = V \odot \overline{I},
+  \qquad
+  P = \Re S,
+  \qquad
+  Q = \Im S,
+\end{equation}
+%
+where $\odot$ denotes entrywise multiplication,
+$\overline{\,\cdot\,}$ denotes complex conjugation, and $\Re$ and $\Im$
+return the real and imaginary parts.
+Thus $P\in\mathbb{R}^{14}$ and $Q\in\mathbb{R}^{14}$ are the real- and
+reactive-power injections at the buses in per-unit coordinates.
+
+The intermediate quantities we retain and their known maps are
+%
+\begin{equation}
+\label{eq:rcm40}
+\begin{aligned}
+  \mathbf{h}_1(\mathbf{x}) &= (P_1, \dots, P_{14}),
+  &\quad
+  g_1(\mathbf{y}) &= \sum_{j=1}^{14} y_j, \\
+  \mathbf{h}_2(\mathbf{x}) &= (\Im I_2,\, Q_1, \dots, Q_{14}),
+  &\quad
+  g_2(\mathbf{y}) &= -y_1 + \sum_{j=3}^{15} y_j, \\
+  f_i(\mathbf{x}) &= g_i\bigl(\mathbf{h}_i(\mathbf{x})\bigr), & i &= 1, 2
+\end{aligned}
+\end{equation}
+%
+Here $g_1$ sums the real-power injections, giving total real-power loss. The
+second mapping gives $f_2=-\Im I_2+\sum_{j=2}^{14}Q_j$; the retained value
+$Q_1$ receives zero weight. Both mappings are linear with constant Jacobians.
+Their coefficients are all one for $g_1$ and are $-1$, $0$, or $1$ for $g_2$.
+The reference point is $(200,500)$.
+
+\section{Optimization configurations}
+\label{app:configuration}
+
+\paragraph{Protocol.}
+Each matched Direct/Composite pair uses the same trial seed and an identical
+scrambled-Sobol initial design, and every comparison is repeated over $10$
+paired trials. One evaluation at a design returns all objectives, or all
+retained components, at once; applying the known composition to those components
+does not consume a further evaluation. Hypervolume is recomputed after each
+recorded design against the benchmark's fixed reference point.
+
+\paragraph{Models.}
+All models are double-precision BoTorch and GPyTorch GPs~\cite{balandat2020botorch}. Standard and spherical models are fit with \texttt{fit\_gpytorch\_mll} using exact or
+summed marginal log likelihoods; the configured kernel and likelihood priors
+enter that same fitting objective.
+
+\paragraph{Evaluation budgets.}
+Table~\ref{tab:budgets} gives the budget for each regime. The scalarization
+methods spend their adaptive budget across five fixed weight vectors rather than
+in one sequence, which is why the per-weight counts multiply out to the same
+totals as the sequential methods.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{llccl}
+\toprule
+Regime & Method & Initial & Adaptive & Adaptive budget spent as \\
+\midrule
+Low-dimensional  & LogEHVI & 5  & 40  & sequential, one candidate per step \\
+                 & STCH    & 5  & 40  & 5 weights $\times$ 8 evaluations \\
+\addlinespace
+High-dimensional & Sp-STCH & 20 & 100 & 5 weights $\times$ 20 evaluations \\
+                 & MORBO   & 20 & 100 & 20 batches $\times$ 5 candidates \\
+\bottomrule
+\end{tabular}
+\caption{Initial design size and adaptive evaluation budget per trial. The
+high-dimensional regime covers L--A, Lake, and RCM40.}
+\label{tab:budgets}
+\end{table}
+
+\paragraph{Acquisition optimization.}
+LogEHVI, STCH, and Sp-STCH maximize their acquisition function with BoTorch's
+\texttt{optimize\_acqf}, which seeds a multistart search from raw Sobol
+candidates and refines it with SciPy's L-BFGS-B~\cite{balandat2020botorch}.
+LogEHVI and STCH use 128 raw candidates with 8 restarts, and Sp-STCH uses 256
+with 10. MORBO does not use L-BFGS-B: it sequentially selects twenty batches of
+five candidates from a discrete Sobol pool of 512 points drawn inside its trust
+regions.
+
+
+% For LogEHVI, STCH, and Sp-STCH, acquisition functions are optimized using
+% BoTorch's \texttt{optimize\_acqf}. The raw Sobol candidates initialize the
+% multistart optimization and BoTorch uses SciPy's L-BFGS-B method by default \cite{balandat2020botorch}. MORBO does not use
+% L-BFGS-B; it selects candidates from discrete Sobol pools within its trust
+% regions.
+\end{document}
